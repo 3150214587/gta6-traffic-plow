@@ -1,6 +1,6 @@
 # Traffic Plow · 开路先锋
 
-**English** · [简体中文](README.zh-CN.md) · [Download v0.1.1-alpha](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.1.1-alpha/Traffic-Plow-v0.1.1-alpha.zip) · [Report a bug](https://github.com/3150214587/gta6-traffic-plow/issues)
+**English** · [简体中文](README.zh-CN.md) · [Download source ZIP](https://github.com/3150214587/gta6-traffic-plow/archive/refs/tags/v0.1.1-alpha.zip) · [Report a bug](https://github.com/3150214587/gta6-traffic-plow/issues)
 
 ![Concept diagram: the red player car continues straight as the yellow NPC car is nudged aside.](docs/traffic-plow.svg)
 

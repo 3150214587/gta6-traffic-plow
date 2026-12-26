@@ -1,6 +1,6 @@
 # 开路先锋 · Traffic Plow
 
-[English](README.md) · **简体中文** · [下载 v0.1.1-alpha 安装包](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.1.1-alpha/Traffic-Plow-v0.1.1-alpha.zip) · [反馈问题](https://github.com/3150214587/gta6-traffic-plow/issues)
+[English](README.md) · **简体中文** · [下载 v0.1.1-alpha 源码 ZIP](https://github.com/3150214587/gta6-traffic-plow/archive/refs/tags/v0.1.1-alpha.zip) · [反馈问题](https://github.com/3150214587/gta6-traffic-plow/issues)
 
 ![原理示意：红色玩家车沿原路线直行，前方黄色 NPC 车辆向一侧让路。](docs/traffic-plow.svg)
 
