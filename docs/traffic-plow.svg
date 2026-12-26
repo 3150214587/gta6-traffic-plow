@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="376" viewBox="0 0 1200 376" role="img" aria-labelledby="title desc">
+  <title id="title">Traffic Plow · 开路先锋</title>
+  <desc id="desc">A red car holds its line while a yellow car is pushed to the side. 红车直行，前方黄车向一侧让路。原理示意。</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3"><stop stop-color="#101426"/><stop offset="1" stop-color="#251829"/></linearGradient>
+    <linearGradient id="trail"><stop stop-color="#ff344c" stop-opacity="0"/><stop offset="1" stop-color="#ff344c" stop-opacity=".8"/></linearGradient>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" stroke="#ffffff" opacity=".05" fill="none"/></pattern>
+    <g id="car" stroke-linejoin="round">
+      <rect x="-65" y="-28" width="132" height="61" rx="16" fill="#050611" opacity=".8"/>
+      <path d="M-52 -30H34 Q60 -30 65 -20V20 Q60 30 34 30H-52Q-66 28 -66 15V-15Q-66 -28 -52 -30Z" fill="currentColor" stroke="#fff" stroke-opacity=".5" stroke-width="2"/>
+      <path d="M-47 -21L-16 -26H8L33 -20V20L8 26H-16L-47 21Z" fill="#11182a"/>
+      <path d="M-29 -19L-23 -21H6L13 -18V18L6 21H-23L-29 19Z" fill="currentColor"/>
+      <path d="M16 -16L30 -12V-5L16 -9Z M-44 -17L-32 -14V-8L-44 -11Z" fill="#7f8ca8"/>
+      <path d="M37 -20L55 -17M37 20L55 17M-53 -23V23" stroke="#0c1020" stroke-opacity=".45" stroke-width="3"/>
+      <path d="M55 -24L61 -18V-10M55 24L61 18V10" stroke="#fff5db" stroke-width="5" fill="none"/>
+      <path d="M-62 -18V-8M-62 18V8" stroke="#ffada6" stroke-width="5"/>
+      <path d="M6 -27L14 -36M6 27L14 36" stroke="currentColor" stroke-width="5"/>
+    </g>
+  </defs>
+  <rect width="1200" height="376" rx="20" fill="url(#bg)"/>
+  <rect width="1200" height="376" rx="20" fill="url(#grid)"/>
+  <path d="M624 0H1179Q1200 0 1200 21V355Q1200 376 1179 376H534Z" fill="#292a3c"/>
+  <path d="M622 0L532 376" stroke="#ff4054" stroke-width="6"/>
+  <path d="M641 0L551 376" stroke="#ff4054" stroke-width="2" opacity=".6"/>
+  <path d="M658 32H1200M585 344H1200" stroke="#79778b" stroke-width="3"/>
+  <path d="M620 164H1200M591 298H1200" stroke="#9997ac" stroke-width="4" stroke-dasharray="48 34" opacity=".44"/>
+  <path d="M593 211H764V251H584Z" fill="url(#trail)"/>
+  <path d="M603 202H719M577 258H736" stroke="#ff5967" stroke-width="2"/>
+  <path d="M793 231H1131" stroke="#fff4e3" stroke-width="5" stroke-dasharray="13 10"/>
+  <path d="M1121 218L1144 231L1121 244" stroke="#fff4e3" stroke-width="6" fill="none"/>
+  <rect x="857" y="195" width="144" height="72" rx="20" fill="#ffc34d" fill-opacity=".08" stroke="#ffc34d" stroke-dasharray="7 6" stroke-width="2"/>
+  <path d="M929 212Q939 146 1018 117" stroke="#ffc34d" stroke-width="6" fill="none"/>
+  <path d="M996 114L1022 115L1008 137" stroke="#ffc34d" stroke-width="6" fill="none"/>
+  <use xlink:href="#car" transform="translate(757 231) scale(1.17)" color="#ff374f"/>
+  <use xlink:href="#car" transform="translate(1095 97) rotate(-19)" color="#ffc34d"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-weight="700" fill="#fff5e7">
+    <text x="54" y="61" font-size="18" letter-spacing="3" fill="#ff6275">GTA VI   /   VISE LUAU</text>
+    <g transform="translate(45 0) skewX(-9)" font-size="103" font-weight="900" letter-spacing="-4">
+      <text x="20" y="163">TRAFFIC</text><text x="35" y="257" fill="#ff4054">PLOW</text>
+    </g>
+    <text x="55" y="324" font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="33" letter-spacing="6">开路先锋</text>
+    <text x="267" y="321" fill="#c2bed0" font-size="17" letter-spacing="2">OFFLINE MOD</text>
+    <text x="757" y="290" text-anchor="middle" font-size="15" letter-spacing="2">YOU</text>
+    <text x="964" y="96" text-anchor="middle" font-size="16" letter-spacing="2" fill="#ffc34d">NPC</text>
+  </g>
+</svg>
