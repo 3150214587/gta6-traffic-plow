@@ -1,6 +1,16 @@
 -- Traffic Plow: clear occupied and parked road vehicles without global physics changes.
-local Plow = {}
+local Plow = {VERSION='0.5.1-alpha'}
 local abs, min, max, sqrt = math.abs, math.min, math.max, math.sqrt
+local MAX_LEVEL, DEFAULT_LEVEL = 10, 3
+local TARGETS_PER_SCAN, MAX_INTERCEPT_CHECKS = 8, 3
+local CUSTOM = {id='custom', zh='自定义', en='CUSTOM'}
+local EMPTY_SEAT = string.rep('\0', 16)
+local BUDGET_SAMPLES = 8
+local PRESETS = {
+    {id='paper', level=3, zh='纸片', en='PAPER'},
+    {id='bulldozer', level=6, zh='推土机', en='BULLDOZER'},
+    {id='mayhem', level=10, zh='狂暴', en='MAYHEM'},
+}
 local function clamp(v, lo, hi)
     if v < lo then return lo end
     if v > hi then return hi end
@@ -10,15 +20,30 @@ local function sane(a, b, c, bound)
     return abs(a) < bound and abs(b) < bound and abs(c) < bound
 end
 local bindPhysics
-local forward = {5, 10, 17, 25, 36}
-local rebound = {0.8, 1.35, 1.98, 2.15, 2.5}
-local sideways = {9, 22, 46, 68, 95}
-local upward = {3, 9, 21, 30, 40}
+-- Levels 1-5 keep the 0.3.1-alpha feel. Levels 6-10 add finer headroom
+-- without changing the old presets, so existing users do not get a sudden
+-- physics change after updating.
+local forward = {5, 10, 17, 25, 36, 44, 53, 63, 74, 87}
+local rebound = {0.8, 1.35, 1.98, 2.15, 2.5, 2.7, 2.9, 3.1, 3.3, 3.5}
+local sideways = {9, 22, 46, 68, 95, 110, 128, 148, 170, 195}
+local upward = {3, 9, 21, 30, 40, 46, 53, 60, 68, 76}
+
+function Plow.combo_after_timeout(combo, lastHitAt, now)
+    if combo > 0 and now - lastHitAt + 0.000001 >= 2 then return 0 end
+    return combo
+end
+
+function Plow.preset_level(id)
+    for _, preset in ipairs(PRESETS) do
+        if preset.id == id then return preset.level end
+    end
+    return DEFAULT_LEVEL
+end
 
 -- Project onto the car's horizontal forward/right axes. Only react to a
 -- short, closing trajectory, not a permanent radius around the player.
 function Plow.impulse(level, speed, along, lateral, height, relativeF, relativeR, side)
-    if level < 1 or level > 5 or speed < 2.0 or speed > 145 then return end
+    if level < 1 or level > MAX_LEVEL or level % 1 ~= 0 or speed < 2.0 or speed > 145 then return end
     if along < 0.25 or abs(height) > 1.75 or abs(lateral) > 7 then return end
     local closing = -relativeF
     if closing < -2 or closing > 240 then return end
@@ -33,95 +58,579 @@ function Plow.impulse(level, speed, along, lateral, height, relativeF, relativeR
     return max(forward[level], closing * rebound[level]), direction * sideways[level] * gain, upward[level] * gain
 end
 
-function Plow.start(api)
-    local level = tonumber(api.storage.get("level")) or 3
-    level = math.floor(clamp(level, 0, 5))
-    local enabled = api.storage.get("enabled")
-    if enabled == nil then enabled = true end
-    local last, notice, hits, flash = 0, 2.5, 0, 0
-    local feedback, summary, reportAt = '', {}, 4
+local function initialPreset(level, saved)
+    -- Preserve an explicit custom selection. Older installs only saved a level.
+    if saved == 0 then return 0 end
+    for index, preset in ipairs(PRESETS) do
+        if preset.level == level then return index end
+    end
+    return 0
+end
+
+-- Settings are separate from the per-drive score. No player vehicle parameters are stored.
+local MODES = {'classic','rocket','bowling','split','heavy','spring','random'}
+local POSITIONS = {'center','left','right'}
+local NAMES = {
+    classic={'经典','CLASSIC'}, rocket={'火箭','ROCKET'}, bowling={'保龄球','BOWLING'},
+    split={'分海','SPLIT'}, heavy={'写实重车','HEAVY'}, spring={'弹簧','SPRING'}, random={'随机','RANDOM'},
+    center={'顶部居中','CENTER'}, left={'左上','LEFT'}, right={'右上','RIGHT'},
+    [true]={'开启','ON'}, [false]={'关闭','OFF'},
+}
+local MENU = {
+    {'mode','弹飞方式','MODE',MODES}, {'challenge','60 秒挑战','60s BOWLING'},
+    {'rewards','技巧提示','REWARDS'}, {'frenzy','连击狂热','FRENZY'},
+    {'events','随机事件','EVENTS'}, {'parked','停放空车','PARKED'},
+    {'strict','严格筛选','STRICT'}, {'compact','极简界面','COMPACT'},
+    {'position','界面位置','POSITION',POSITIONS}, {'performance','性能优先','PERFORMANCE'},
+}
+local DEFAULTS = {mode='classic',challenge=false,rewards=true,frenzy=false,events=false,
+    parked=true,strict=false,compact=false,position='center',performance=false}
+local KEYS = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0xDB, raise=0xDD}
+local function settings(storage, options)
+    local s = {keys={}, menu=0, points=0, score=0, best=0, unique=0, roundBest=0,
+        chain=0, chainPoints=0, topChain=0, expires=0, seen={}, roundSeen={}, awards={},
+        slowStreak=0, oncoming=0, lastSide=0, alternating=0, total=0, moving=0, empty=0, fastest=0,
+        scored=0, scoredEmpty=0,
+        eventUntil=0, nextEvent=0, resultsUntil=0, bankUntil=0, seed=0, roundId=0}
+    for _, row in ipairs(MENU) do
+        local key, choices = row[1], row[4]
+        local value = options[key]
+        if value == nil and key ~= 'challenge' then value = storage.get(key) end
+        if choices then s[key] = if table.find(choices, value) then value else DEFAULTS[key]
+        else s[key] = if type(value)=='boolean' then value else DEFAULTS[key] end
+    end
+    for name, default in pairs(KEYS) do
+        local k = options.keys and options.keys[name]
+        s.keys[name] = if type(k)=='number' and k>=0 and k<=255 and k%1==0 then k else default
+    end
+    return s
+end
+
+local WORDS = {
+    sweep={'道路清道夫','ROAD SWEEPER'}, quick={'接二连三','DOUBLE TAKE'},
+    slalom={'左右穿针','SLALOM'}, slow={'低速霸王','LOW GEAR HERO'}, fast={'极速清场','FAST LANE'},
+    headon={'逆流而上','UPSTREAM'}, against={'逆流先锋','COUNTERFLOW'},
+    parked={'车位腾空','SPACE MAKER'}, lot={'停车场奇迹','LOT LEGEND'},
+    triple={'一举三得','TRIPLE PLAY'}, five={'精准开路','PRECISION RUN'},
+    ten={'横扫长街','STREET SWEEP'}, twenty={'不可阻挡','UNSTOPPABLE'},
+    city={'城市清道夫','CITY LEGEND'}, high={'直冲云霄','SKYWARD'}, pins={'一球开路','PIN STRIKE'},
+    bank={'技巧入账','CHAIN BANKED'}, record={'刷新纪录','NEW BEST'},
+}
+local EVENTS = {
+    {'失重街道','LOW GRAVITY',15}, {'超级保龄球','POWER BOWL',20},
+    {'左右横扫','SIDE SWEEP',10}, {'幸运一击','LUCKY HIT',15}, {'双倍积分','DOUBLE POINTS',15},
+}
+-- Each threshold has one source for both scoring and the next-reward hint.
+local BONUSES = {
+    {count=3, points=100, word='triple'},
+    {count=5, points=250, word='five'},
+    {count=10, points=500, word='ten'},
+}
+-- Session-local stream. Avoid reseeding the RNG used by other scripts.
+local function choose(s, n, now)
+    if s.seed==0 then s.seed=1+math.floor(now*1000000)%2147483646 end
+    s.seed=(s.seed*48271)%2147483647
+    return 1+s.seed%n
+end
+local function streakBoost(n)
+    if n>=20 then return 1.5 elseif n>=10 then return 1.35 elseif n>=5 then return 1.2
+    elseif n>=3 then return 1.1 end
+    return 1
+end
+-- Called once for the winning target. Classic keeps the original impulse and caps.
+local function launch(s, hit, now, side, level)
+    local mode, gain = s.mode, 1
+    if mode=='random' then
+        mode=MODES[choose(s,#MODES-1,now)]
+        gain=0.90+choose(s,20,now)*0.01
+    end
+    local push, kick, lift = hit.push, hit.kick, hit.lift
+    if mode=='rocket' then push,kick,lift=push*0.6,kick*0.35,lift*2.2
+    elseif mode=='bowling' then push,kick,lift=push*1.65,kick*0.15,lift*0.48
+    elseif mode=='split' then
+        local direction=if abs(hit.lateral)<0.16 then side elseif hit.lateral>0 then 1 else -1
+        push,kick,lift=push*0.65,direction*abs(kick)*1.45,lift*0.75
+    elseif mode=='heavy' then push,kick,lift=push*1.22,kick*0.55,lift*0.28
+    elseif mode=='spring' then push,kick,lift=push*0.28,kick*0.18,lift*1.55 end
+    if s.frenzy then gain*=streakBoost(s.chain) end
+    if s.event==1 then lift*=1.6
+    elseif s.event==2 then push*=1.6; kick*=0.35
+    elseif s.event==3 then kick=side*abs(kick)*1.35
+    elseif s.event==4 then gain*=1.5 end
+    local cap=150+max(0,level-5)*18
+    local lateralCap=if level<=5 then 110 else cap*0.72
+    local outR=(if kick>0 then max(0,hit.right) else min(0,hit.right))+kick*gain
+    outR=clamp(outR,-lateralCap,lateralCap)
+    local room=sqrt(max(0,cap^2-outR^2))
+    hit.mode,hit.double=mode,s.event==5
+    if s.event==4 then s.event=nil; s.redraw=true end
+    return clamp(hit.forward+push*gain,-room,room),outR,min(80,lift*gain)
+end
+
+local function clearChain(s)
+    s.chain,s.chainPoints,s.lastSide,s.alternating,s.slowStreak,s.oncoming=0,0,0,0,0,0
+    s.expires=0
+end
+local function setChallenge(s, active)
+    clearChain(s)
+    table.clear(s.seen)
+    table.clear(s.roundSeen)
+    s.challenge,s.deadline,s.resultsUntil,s.bankUntil=active,nil,0,0
+    s.roundId+=1
+    if active then s.unique,s.score,s.roundBest=0,0,0 end
+end
+local function updateSkills(s, now)
+    if s.event and now>=s.eventUntil then s.event=nil end
+    if s.deadline and now+0.000001>=s.deadline then
+        setChallenge(s,false)
+        s.record=s.score>s.best
+        s.best=max(s.best,s.score)
+        s.resultsUntil=now+5
+    elseif s.chain>0 and now+0.000001>=s.expires then
+        s.bankPoints,s.bankCount,s.bankUntil=s.chainPoints,s.chain,now+1.25
+        clearChain(s)
+    end
+end
+local function confirm(s, hit, now)
+    s.total+=1
+    if hit.empty then s.empty+=1 end
+    if hit.moving then s.moving+=1 end
+    s.fastest=max(s.fastest,hit.speed*3.6)
+    -- A readback sent before switching challenge cannot open or score a new round.
+    if hit.roundId~=s.roundId then return end
+    -- Repeats count as physical lifts only. Keep the handle until COMBO ends,
+    -- even if the scoring chain already banked in the meantime.
+    if s.seen[hit.car] then return end
+    if s.challenge and s.roundSeen[hit.car] then return end
+    if s.challenge then
+        if not s.deadline then s.deadline=now+60 end
+        s.roundSeen[hit.car]=true
+        s.unique+=1
+    end
+    s.seen[hit.car]=true
+    s.scored+=1
+    local parked=hit.empty and not hit.moving
+    if parked then s.scoredEmpty+=1 end
+    s.chain+=1
+    s.topChain=max(s.topChain,s.chain)
+    local n=s.chain
+    local lane=if abs(hit.lateral)<0.16 then 0 elseif hit.lateral>0 then 1 else -1
+    if lane==0 then s.alternating=0
+    elseif lane==-s.lastSide then s.alternating+=1 else s.alternating=1 end
+    s.lastSide=lane
+    s.slowStreak=if hit.speed*3.6<30 then s.slowStreak+1 else 0
+    local headon=hit.forward < -2
+    s.oncoming=if headon then s.oncoming+1 else 0
+    local gain=if headon then 150 else 100
+    local word='sweep'
+    if parked then word='parked' elseif hit.mode=='rocket' then word='high'
+    elseif hit.mode=='bowling' then word='pins' elseif n==2 then word='quick' end
+    if hit.speed*3.6>150 then word='fast' end
+    if headon then word='headon' end
+    for _,bonus in ipairs(BONUSES) do
+        if n==bonus.count then
+            gain+=bonus.points
+            word=bonus.word
+            s.awards[word]=true
+            break
+        end
+    end
+    if s.alternating>=3 then word='slalom' end
+    if s.slowStreak==3 then word='slow' end
+    if s.oncoming==3 then word='against' end
+    if parked and s.scoredEmpty>=10 and not s.awards.lot then word='lot' end
+    if n==20 then word='twenty' end
+    if s.scored>=100 and not s.awards.city then word='city' end
+    if hit.double then gain*=2 end
+    s.awards[word]=true
+    s.points+=gain
+    s.chainPoints+=gain
+    if s.challenge then s.score+=gain; s.roundBest=max(s.roundBest,n) end
+    s.word,s.gain,s.expires,s.bankUntil=word,gain,now+2,0
+    if s.events and not s.event and now>=s.nextEvent then
+        s.event=choose(s,#EVENTS,now)
+        s.eventUntil=now+EVENTS[s.event][3]
+        s.nextEvent=s.eventUntil+8
+    end
+end
+
+-- Five cached text rows for the diagnostic strip, one short reward ribbon in motion.
+-- The driver keeps control while the settings card or a result is visible.
+local function makeHud(ui, s)
+    local lines, menuLines, ribbon, resultLines = {}, {}, {}, {}
+    local english, timingAt, lastSecond, eventSecond = false, 0, -1, -1
+    local function label(pair)
+        return if english then pair[2] else pair[1]..' / '..pair[2]
+    end
+    local function both(zh, en)
+        return if english then en else zh..' / '..en
+    end
+    local function rebuild(now, level, status, preset, feedback, hits, lifts, combo, best)
+        local zh=if status=='ON' then '开启' elseif status=='OFF' then '关闭' else '错误'
+        lines[1]=both('开路先锋','TRAFFIC PLOW')..'   '..both(zh,status)..'    '..feedback
+        lines[2]=string.format('%s %d/10   %s   %s',both('档位','LEVEL'),level,both(preset.zh,preset.en),NAMES[s.mode][2])
+        lines[3]=string.format('%s %d   %s %d',both('撞击','HITS'),hits,both('抬升','LIFTS'),lifts)
+        lines[4]=string.format('%s x%d   %s x%d',both('连击','COMBO'),combo,both('最大','MAX'),best)
+        lines[6]=string.format('%s   %d/10   %s    %s    COMBO x%d',status,level,NAMES[s.mode][2],feedback,combo)
+        if status=='OFF' then
+            lines[7]=string.format('%s %d   %s x%d   %s %d',both('得分','SCORE'),s.points,both('连锁','CHAIN'),s.topChain,both('纪录','BEST'),s.best)
+            lines[8]=string.format('%s %d    %s %d    %.0f km/h',both('移动','MOVING'),s.moving,both('空车','EMPTY'),s.empty,s.fastest)
+        end
+        if s.rewards and s.word and s.chain>0 then
+            ribbon[1]=label(WORDS[s.word])
+            ribbon[2]=string.format('+%d',s.gain)
+            ribbon[3]=string.format('CHAIN x%d   %d PTS',s.chain,s.chainPoints)
+            if not s.compact then
+                for _,bonus in ipairs(BONUSES) do
+                    if s.chain<bonus.count then
+                        ribbon[3]..=string.format('   NEXT x%d +%d',bonus.count,bonus.points)
+                        break
+                    end
+                end
+            end
+            if s.frenzy and s.chain>=3 then
+                ribbon[3]..=string.format('   FRENZY x%.2f',streakBoost(s.chain))
+            end
+        end
+        if s.bankUntil>now then ribbon[4]=string.format('%s   %d PTS    x%d',label(WORDS.bank),s.bankPoints,s.bankCount) end
+        if s.resultsUntil>now then
+            resultLines[1]=both('挑战结算','RESULTS')..'     '..(if s.record then label(WORDS.record) else '60s BOWLING')
+            resultLines[2]=string.format('%s %d     %s %d',both('积分','SCORE'),s.score,both('最佳','BEST'),s.best)
+            resultLines[3]=string.format('%s %d     %s x%d',both('车辆','CARS'),s.unique,both('最长连锁','CHAIN'),s.roundBest)
+        end
+        if s.menu>0 then
+            menuLines[0]=string.format('%s   %s    %02d / %02d',both('开路先锋','TRAFFIC PLOW'),status,s.menu,#MENU)
+            for i, row in ipairs(MENU) do
+                menuLines[i]=both(row[2],row[3])
+                menuLines[i+#MENU]=label(NAMES[s[row[1]]])
+            end
+            menuLines[2*#MENU+1]=if s.customKeys then both('已自定义按键','CUSTOM KEYS')
+                elseif english then 'F3 NEXT     SHIFT+F3 CHANGE     CTRL+\\ CLOSE'
+                else 'F3 下一项    SHIFT+F3 更改    CTRL+\\ 关闭'
+        end
+        lastSecond,eventSecond=-1,-1
+    end
+    local function draw(x,y,value,r,g,b,alpha)
+        local ok,accepted=pcall(ui.draw_text,x,y,value,r,g,b,alpha or 1)
+        if not ok or accepted==false then
+            if not english then english=true; s.redraw=true; timingAt=0 end
+            return false
+        end
+        return true
+    end
+    local rect=ui.draw_rect
+    local function panel(x,y,w,h,a)
+        rect(x,y,w,h,0.035,0.061,0.105,0.90*a,6)
+        rect(x,y+4,3,h-8,0.27,0.94,0.79,a,1)
+    end
+    local function paint(now,w,h,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
+        local width=min(516,w-16)
+        local x=if s.position=='left' then 8 elseif s.position=='right' then w-width-8 else (w-width)*0.5
+        local y=max(6,h*0.085)
+        if s.redraw then
+            rebuild(now,level,status,preset,feedback,hits,lifts,combo,best)
+            s.redraw=false
+        end
+        if s.menu>0 then
+            local pitch=clamp(math.floor((h-y-66)/#MENU),17,24)
+            panel(x,y,width,58+#MENU*pitch,1)
+            if not draw(x+14,y+5,menuLines[0],1,0.77,0.24) then return end
+            for i=1,#MENU do
+                local py=y+30+(i-1)*pitch
+                if s.menu==i then rect(x+8,py-1,width-16,pitch-1,0.1,0.32,0.38,0.94,3) end
+                if not draw(x+15,py,menuLines[i],0.96,0.97,1) then return end
+                if not draw(x+width*0.59,py,menuLines[i+#MENU],0.40,1,0.84) then return end
+            end
+            draw(x+14,y+31+#MENU*pitch,menuLines[2*#MENU+1],1,0.79,0.36)
+            return
+        end
+        if s.resultsUntil>now then
+            local alpha=min(1,(s.resultsUntil-now)*3)
+            panel(x,y,width,82,alpha)
+            for i=1,3 do
+                if not draw(x+15,y+7+(i-1)*23,resultLines[i],1,if i==1 then 0.78 else 0.95,if i==1 then 0.21 else 0.9,alpha) then return end
+            end
+            -- Keep a new free-roam reward visible below the previous round.
+            y+=87
+        elseif notice>0 and (not s.compact or status=='OFF') then
+            local report=status=='OFF' and s.total>0
+            local height=if report then 151 else 112
+            if now>=timingAt or not lines[5] then
+                local timing=if english then 'AVG %.3f ms   PEAK %.3f ms' else '平均 / AVG %.3f ms   峰值 / PEAK %.3f ms'
+                lines[5]=if avg then string.format(timing,avg,peak) else 'AVG --  PEAK --'
+                timingAt=now+0.25
+            end
+            panel(x,y,width,height,1)
+            for i=1,5 do
+                if not draw(x+14,y+5+(i-1)*19,lines[i],1,0.94,0.86) then return end
+            end
+            if report then
+                if not draw(x+14,y+101,lines[7],1,0.78,0.25) then return end
+                if not draw(x+14,y+120,lines[8],0.38,1,0.85) then return end
+            else
+                local pitch=(width-20)/MAX_LEVEL
+                for i=1,MAX_LEVEL do
+                    local lit=status=='ON' and i<=level
+                    rect(x+12+(i-1)*pitch,y+101,pitch-4,5,if lit then 1 else 0.24,if lit then 0.69 else 0.26,0.22,1,2)
+                end
+            end
+            y+=height+5
+        elseif notice>0 or flash>0 or combo>0 then
+            panel(x,y,width,27,1)
+            if not draw(x+14,y+4,lines[6],0.92,0.96,1) then return end
+            y+=32
+        end
+        if s.challenge then
+            local seconds=if status~='ON' then -2 elseif s.deadline then clamp(math.ceil(s.deadline-now-0.000001),1,60) else 0
+            if seconds~=lastSecond then
+                ribbon[5]=if seconds<0 then both('请先开启模组','ENABLE MOD TO START')
+                    elseif seconds==0 then both('首次抬升开始','60s BOWLING  READY')
+                    else string.format('%ds BOWLING    %s %d    %s %d',seconds,both('分数','SCORE'),s.score,both('车辆','CARS'),s.unique)
+                lastSecond=seconds
+            end
+            panel(x,y,width,28,1)
+            local finalSeconds=seconds>0 and seconds<=10
+            if finalSeconds then
+                if not draw(x+14,y+4,ribbon[5],1,0.77,0.25) then return end
+            elseif not draw(x+14,y+4,ribbon[5],0.37,1,0.87) then return end
+            y+=33
+        end
+        if s.event then
+            local seconds=math.ceil(s.eventUntil-now)
+            if eventSecond~=seconds then
+                ribbon[6]=label(EVENTS[s.event])..'     '..seconds..'s'
+                eventSecond=seconds
+            end
+            panel(x,y,width,27,1)
+            if not draw(x+14,y+4,ribbon[6],1,0.79,0.31) then return end
+            y+=32
+        end
+        if not s.rewards then return end
+        if s.expires>now then
+            local left=s.expires-now
+            local progress=clamp(left*0.5,0,1)
+            local enter=clamp((2-left)*7,0,1)
+            local a=min(1,0.55+enter,left*5)
+            local py=y-5*(1-enter)^2
+            local height=if s.compact then 31 else 52
+            panel(x,py,width,height,a)
+            if not draw(x+15,py+5,ribbon[1],1,0.79,0.25,a) then return end
+            if not draw(x+width-84,py+5,ribbon[2],0.38,1,0.82,a) then return end
+            if not s.compact and not draw(x+15,py+25,ribbon[3],0.94,0.96,1,a) then return end
+            rect(x+7,py+height-3,max(1,(width-14)*progress),2,1,0.73,0.22,a,1)
+        elseif s.bankUntil>now then
+            local a=min(1,(s.bankUntil-now)*4)
+            panel(x,y,width,28,a)
+            draw(x+15,y+4,ribbon[4],0.42,1,0.86,a)
+        end
+    end
+    return function(now,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
+        local w,h=ui.viewport_size()
+        if not w or w<100 or not h or h<80 then return end
+        local wasEnglish=english
+        paint(now,w,h,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
+        if english and not wasEnglish then
+            paint(now,w,h,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
+        end
+    end
+end
+
+function Plow.start(api, options)
+    local s=settings(api.storage,options or {})
+    s.customKeys=options and options.keys and (s.keys.preset~=KEYS.preset or s.keys.backslash~=KEYS.backslash)
+    local render=makeHud(api.ui,s)
+    local level = math.floor(clamp(tonumber(api.storage.get('level')) or DEFAULT_LEVEL, 0, MAX_LEVEL))
+    local presetIndex = initialPreset(level, tonumber(api.storage.get('presetIndex')))
+    local enabled = level > 0 and api.storage.get('enabled') ~= false
+    local now, playTime, notice, flash, feedback = 0, 0, 2.5, 0, ''
+    local hits, lifts, combo, maxCombo, lastHitAt = 0, 0, 0, 0, 0
+    local sessionTotal, sessionSamples, sessionPeak = 0, 0, 0
+    local clock = api.time and api.time.clock
+    local budgetTotal, budgetSamples, scanScale = 0, 0, 1
+    local peak, total, samples, slow = 0, 0, 0, 0
+    local summary, reportAt = {sent=0, verified=0}, 4
     local physics = nil
-    local clock=api.time and api.time.clock
-    local peak,total,samples,slow=0,0,0,0
-    local function save()
-        notice = 2.5
-        flash = 0
-        api.log(string.format('[TrafficPlow] switch=%s level=%d',tostring(enabled),level))
-        api.storage.set("level", level)
-        api.storage.set("enabled", enabled)
+    s.redraw=true
+    local schedule = {wake=0,paused=false}
+    -- Wall time drives polling. Skill time stops on a frozen game clock, fades
+    -- and native outages. Scheduled sleeps reuse the last observed state.
+    local function advanceGameplay(step)
+        if s.menu>0 and s.resultsUntil>playTime then s.resultsUntil+=step end
+        playTime+=step
+        if s.deadline or s.chain>0 or s.event then
+            local event,challenge,chain=s.event,s.challenge,s.chain
+            updateSkills(s,playTime)
+            if event~=s.event or challenge~=s.challenge or chain~=s.chain then s.redraw=true end
+        end
+        if combo>0 and Plow.combo_after_timeout(combo,lastHitAt,playTime)==0 then
+            combo,s.redraw=0,true
+            table.clear(s.seen)
+        end
+    end
+    local function preset()
+        return PRESETS[presetIndex] or CUSTOM
     end
     local function build()
-        local ok, fn = pcall(bindPhysics, api)
+        schedule.wake = 0
+        local ok, fn = pcall(bindPhysics, api, schedule, s, advanceGameplay)
         physics = if ok then fn else nil
-        if not ok then api.log("[TrafficPlow] native binding failed: " .. tostring(fn)) end
+        if not ok then api.log('[TrafficPlow] native binding failed: ' .. tostring(fn)) end
+    end
+    local function save()
+        notice, flash, s.redraw = 2.5, 0, true
+        if enabled then
+            if not physics then build() end
+        else
+            combo = 0
+            setChallenge(s,false)
+            s.event,s.nextEvent=nil,playTime
+            if s.total>0 then notice=4 end
+            if physics then physics(now, 0, 0, 1) end
+        end
+        api.log(string.format('[TrafficPlow] switch=%s level=%d preset=%s',tostring(enabled),level,preset().id))
+        api.storage.set('level', level)
+        api.storage.set('enabled', enabled)
+        api.storage.set('presetIndex', presetIndex)
+    end
+    local function changeSetting()
+        local row=MENU[s.menu]
+        local key,choices=row[1],row[4]
+        if key=='challenge' then
+            setChallenge(s,not s.challenge)
+        else
+            if choices then s[key]=choices[table.find(choices,s[key])%#choices+1]
+            else s[key]=not s[key] end
+            if key=='events' then s.event,s.nextEvent=nil,playTime end
+            api.storage.set(key,s[key])
+        end
+        s.redraw=true
+    end
+    local keys=s.keys
+    local function pressed(k)
+        return k~=0 and api.input.just_pressed(k)
+    end
+    local function controls()
+        local down=api.input.is_down
+        if down('ALT') then return end
+        if down('CTRL') then
+            if not down('SHIFT') and pressed(keys.backslash) then
+                s.menu=if s.menu==0 then 1 else 0
+                s.redraw,notice=true,2.5
+            end
+            return
+        end
+        if down('SHIFT') then
+            if s.menu>0 and pressed(keys.preset) then changeSetting() end
+            return
+        end
+        if pressed(keys.backslash) or pressed(keys.toggle) then
+            s.menu=0
+            if level==0 then level,presetIndex,enabled=DEFAULT_LEVEL,1,true
+            else enabled=not enabled end
+        elseif s.menu>0 then
+            if pressed(keys.preset) then s.menu=s.menu%#MENU+1; s.redraw=true end
+            return
+        elseif pressed(keys.preset) then
+            presetIndex=presetIndex%#PRESETS+1
+            level,enabled=PRESETS[presetIndex].level,true
+        else
+            local lower=pressed(keys.lower)
+            if not lower and not pressed(keys.raise) then return end
+            level=clamp(level+(if lower then -1 else 1),0,MAX_LEVEL)
+            presetIndex,enabled=0,level>0
+        end
+        save()
+    end
+    local function recordTime(ms)
+        peak, total, samples = max(peak,ms), total+ms, samples+1
+        sessionPeak = max(sessionPeak,ms)
+        sessionTotal, sessionSamples = sessionTotal+ms, sessionSamples+1
+        if ms >= 1 then slow += 1 end
+        -- Short windows respond to changes in traffic even after a long session.
+        budgetTotal += ms
+        budgetSamples += 1
+        if budgetSamples == BUDGET_SAMPLES then
+            local avg = budgetTotal / budgetSamples
+            if avg > 1 then scanScale = min(2,scanScale+0.5)
+            elseif avg < 0.8 then scanScale = max(1,scanScale-0.25) end
+            budgetTotal, budgetSamples = 0, 0
+        end
+    end
+    local function intervalScale()
+        return if s.performance then max(1.5,scanScale) else scanScale
+    end
+    local function report()
+        local parts = {}
+        if samples > 0 then
+            table.insert(parts,string.format('active=%d avg_ms=%.3f peak_ms=%.3f over1ms=%d scan_scale=%.2f',
+                samples,total/samples,peak,slow,intervalScale()))
+            peak, total, samples, slow = 0, 0, 0, 0
+        end
+        -- Keep the legacy counter explicit. Player speed is read-only.
+        table.insert(parts,string.format('sent=%d verified=%d recoil=0',summary.sent,summary.verified))
+        for name,count in pairs(summary) do
+            if name ~= 'sent' and name ~= 'verified' then table.insert(parts,name..'='..count) end
+        end
+        api.log('[TrafficPlow] '..table.concat(parts,', '))
+        table.clear(summary)
+        summary.sent, summary.verified, reportAt = 0, 0, now+8
     end
     build()
     api.on_tick(function(dt)
-        local step = clamp(tonumber(dt) or 0.016, 0.001, 0.25)
-        notice = max(0, notice - step)
-        last += step
-        flash = max(0, flash-step)
-        local down = api.input.is_down
-        local plain = not (down('CTRL') or down('SHIFT') or down('ALT'))
-        if plain and api.input.just_pressed(0xDB) then level = max(0, level - 1); enabled = level > 0; save()
-        elseif plain and api.input.just_pressed(0xDD) then level = min(5, level + 1); enabled = true; save()
-        elseif plain and (api.input.just_pressed(0xDC) or api.input.just_pressed(0x71)) then
-            if level == 0 then level = 3; enabled = true else enabled = not enabled end
-            if enabled and not physics then build() end
-            save()
+        local step = max(0, tonumber(dt) or 0.016)
+        now += step
+        controls()
+        if notice > 0 then notice -= step end
+        if flash > 0 then
+            flash -= step
+            if flash <= 0 then s.redraw = true end
         end
-        if not physics then return end
-        local startTime=if clock and enabled and level>0 then clock() else nil
-        local ok, pushed, result, recovered = pcall(physics, last, if enabled then level else 0, step)
-        if startTime and pushed then
-            local ms=(clock()-startTime)*1000
-            peak,total,samples=max(peak,ms),total+ms,samples+1
-            if ms>=1 then slow+=1 end
-        end
-        if not ok then
-            api.log("[TrafficPlow] tick error: " .. tostring(pushed))
-            physics = nil; enabled = false; notice = 5; flash = 0
+        if not physics or not enabled then return end
+        if now+0.00001 < schedule.wake and step <= 0.12 then
+            if not schedule.paused then advanceGameplay(step) end
             return
         end
-        if not pushed then return end
-        summary[pushed] = (summary[pushed] or 0)+1
-        if pushed=='sent' then
+        local startTime = if clock then clock() else nil
+        local ok, reason, result, hit = pcall(physics, now, level, step, intervalScale())
+        if not ok then
+            api.log('[TrafficPlow] tick error: ' .. tostring(reason))
+            physics, enabled, notice, flash, combo, s.redraw = nil, false, 5, 0, 0, true
+            setChallenge(s,false)
+            s.event,s.menu=nil,0
+            return
+        end
+        if not reason then return end
+        if startTime then recordTime((clock()-startTime)*1000) end
+        summary[reason] = (summary[reason] or 0)+1
+        if reason == 'sent' then
             hits += 1
-            flash, feedback = 0.65, 'SENT'
+            flash, feedback, s.redraw = 0.65, 'SENT', true
             if hits<=3 then api.log('[TrafficPlow] impulse requested, level='..level) end
         end
         if result then
-            summary[result]=(summary[result] or 0)+1
-            flash, feedback = 0.85, if result=='verified' then 'LIFT' else 'CHECK'
+            summary[result] = (summary[result] or 0)+1
+            flash, feedback, s.redraw = 0.85, if result=='verified' then 'LIFT' else 'CHECK', true
+            if result == 'verified' then
+                confirm(s,hit,playTime)
+                lifts += 1
+                combo += 1
+                maxCombo, lastHitAt = max(maxCombo,combo), playTime
+            end
             if hits<=3 then api.log('[TrafficPlow] readback='..result) end
         end
-        if recovered then summary.recoil=(summary.recoil or 0)+1 end
-        if last>=reportAt then
-            local parts={}
-            if samples>0 then
-                table.insert(parts,string.format('active=%d avg_ms=%.3f peak_ms=%.3f over1ms=%d',samples,total/samples,peak,slow))
-                peak,total,samples,slow=0,0,0,0
-            end
-            for name,count in pairs(summary) do table.insert(parts,name..'='..count) end
-            api.log('[TrafficPlow] '..table.concat(parts,', '))
-            summary,reportAt={},last+8
-        end
+        if now >= reportAt then report() end
     end)
+
     api.ui.on_hud(function()
-        if notice <= 0 and flash <= 0 then return end
-        local w, h = api.ui.viewport_size()
-        if not w or w <= 0 or not h or h <= 0 then return end
-        -- VISE's default overlay atlas has no CJK glyphs; ASCII avoids mojibake.
-        local state = if not physics then "ERROR" elseif enabled and level > 0 then "ON" else "OFF"
-        local x, y = w * 0.5 - 168, h * 0.13
-        api.ui.draw_rect(x, y, 336, 48, 0.07, 0.04, 0.05, 0.90, 7)
-        api.ui.draw_text(x+12, y+6, string.format('TRAFFIC PLOW  %s  %d/5  %s',state,level,if flash>0 then feedback else 'F2'), 1, 0.92, 0.85, 1)
-        for i=1,5 do
-            local lit = physics and enabled and i <= level
-            api.ui.draw_rect(x+12+(i-1)*63, y+32, 59, 6, if lit then 1 else 0.3, 0.19, 0.18, 1, 2)
-        end
+        if s.menu==0 and notice<=0 and flash<=0 and combo==0 and not s.challenge and not s.event
+            and s.resultsUntil<=playTime and (not s.rewards or (s.expires<=playTime and s.bankUntil<=playTime)) then return end
+        local status=if not physics then 'ERROR' elseif enabled then 'ON' else 'OFF'
+        local hint=if flash>0 then feedback elseif s.customKeys then '' else 'CTRL+\\'
+        render(playTime,level,status,preset(),hint,hits,lifts,combo,maxCombo,
+            if sessionSamples>0 then sessionTotal/sessionSamples else nil,sessionPeak,notice,flash)
     end)
-    api.log(string.format('[TrafficPlow] 0.3.1-alpha ready; enabled=%s level=%d',tostring(enabled),level))
+    api.log(string.format('[TrafficPlow] %s ready; enabled=%s level=%d preset=%s mode=%s',Plow.VERSION,tostring(enabled),level,preset().id,s.mode))
+    return s
 end
 
 -- 1.0.2.1: GET_PED_NEARBY_VEHICLES returns a managed list through the
@@ -145,7 +654,7 @@ local function nearby(api, me, slot: buffer): (buffer?, number | string)
     return data,n
 end
 
-function bindPhysics(api)
+function bindPhysics(api, schedule, s, advanceGameplay)
     local call = api.native.call
     local function exists(h)
         return api.native.handle_valid(h) and call("ENTITY::DOES_ENTITY_EXIST", "h->b", h)
@@ -153,10 +662,9 @@ function bindPhysics(api)
     local function driver(car)
         return call("VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", car, -1)
     end
-    local function roadCar(car,own)
+    local function roadCar(car)
         -- The 1.0.2.1 correction table and the name map disagree on CAR/BUS.
         -- Use wheel contact and exclude known non-road categories instead.
-        if not own and not call("VEHICLE::IS_VEHICLE_ON_ALL_WHEELS", "h->b", car) then return false end
         local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", car)
         return not call("VEHICLE::IS_THIS_MODEL_A_BIKE", "u64->b", model)
             and not call("VEHICLE::IS_THIS_MODEL_A_BICYCLE", "u64->b", model)
@@ -173,61 +681,101 @@ function bindPhysics(api)
     local function velocity(h)
         return call("ENTITY::GET_ENTITY_SPEED_VECTOR", "h,b->v3", h, false)
     end
-    local cooldown, nextCleanup, side = {}, 0, 1
+    local cooldown, roadCache, nextCleanup, side = {}, {}, 0, 1
     local slot=buffer.create(64)
-    local previous, timer, guard = nil,nil,nil
-    local wake, scanAt, cursor, probes = 0,0,0,0
+    local previous, timer, sampleAt = nil,nil,0
+    local sample = {}
+    local scanAt, cursor, probes = 0,0,0
     -- Cache a copy of the list, never its managed address. Recheck live handles
     -- and seats before acting. Only defer distant cars, never near impacts.
     local list,count,refreshAt=nil,0,0
     local sampled,nearSeen,clearRoad=0,false,false
+    local wasEmpty=false
     local ownType, typeUntil = nil,0
-    local function checkTarget(target,me)
+    local nativeUntil = 0
+    local function checkTarget(target,me,lastMine,now)
         if not call('ENTITY::IS_ENTITY_A_VEHICLE','h->b',target) then return nil,'not vehicle' end
         local pop=population(target)
-        if pop<0 or pop>=7 then return nil,'protected car '..tostring(pop) end
-        if target==call('PLAYER::GET_PLAYERS_LAST_VEHICLE','->h') then return nil,'last owned' end
+        if pop<0 or pop>=7 or (s.strict and (pop<1 or pop>5)) then return nil,'protected car '..tostring(pop) end
+        if target==lastMine then return nil,'last owned' end
         if call('ENTITY::IS_ENTITY_ATTACHED','h->b',target) or call('ENTITY::IS_ENTITY_IN_AIR','h->b',target) then return nil,'attached/air' end
-        if not roadCar(target) then return nil,'wheels/class' end
+        -- Wheel contact can change between two scans of the same model.
+        if not call('VEHICLE::IS_VEHICLE_ON_ALL_WHEELS','h->b',target) then return nil,'wheels/class' end
+        local cached=roadCache[target]
+        if cached and cached.untilTime>now then
+            if not cached.value then return nil,'wheels/class' end
+        elseif not roadCar(target) then
+            roadCache[target]={value=false,untilTime=now+1.0}
+            return nil,'wheels/class'
+        else
+            roadCache[target]={value=true,untilTime=now+1.0}
+        end
         local npc=driver(target)
         -- Empty seats have a null handle. Never treat a stale nonzero handle as empty.
         if not api.native.handle_valid(npc) then
+            if npc~=EMPTY_SEAT then return nil,'invalid driver' end
+            if not s.parked then return nil,'parked disabled' end
             if pop==0 then return nil,'unknown parked' end
             return npc,nil,true
         end
         if npc==me or not exists(npc) or call('PED::IS_PED_A_PLAYER','h->b',npc) then return nil,'not NPC' end
         local dp=population(npc)
-        if dp<0 or dp>=7 then return nil,'protected driver '..tostring(dp) end
+        if dp<0 or dp>=7 or (s.strict and (dp<1 or dp>5)) then return nil,'protected driver '..tostring(dp) end
         -- 1.0.2.1 live log: 6/6, previously rejected on every approach.
         if not ((pop>=1 and pop<=5) or (dp>=1 and dp<=5) or (pop==6 and dp==6)) then
             return nil,'unclassified '..pop..'/'..dp
         end
         return npc
     end
-    return function(now, level, step)
-        if level==0 then previous,timer,guard=nil,nil,nil;wake,scanAt=0,0;return end
-        if now+0.00001<wake and step<=0.12 then return end
+    return function(now, level, step, scanScale)
+        schedule.wake=0
+        if level==0 then
+            previous,timer,list=nil,nil,nil
+            scanAt,refreshAt,nativeUntil,typeUntil=0,0,0,0
+            table.clear(roadCache)
+            return
+        end
         local prior=previous
-        local shield=guard
-        guard=nil
         previous=nil -- every early return invalidates the previous driving sample
-        if not api.native.available() then return 'native unavailable' end
-        if call('CAMERA::IS_SCREEN_FADED_OUT','->b') then wake=now+0.2;timer=nil;return 'fade' end
+        -- Never reuse a successful availability probe across physics samples.
+        if now+0.00001<nativeUntil or not api.native.available() then
+            if now+0.00001>=nativeUntil then nativeUntil=now+0.5 end
+            schedule.wake,schedule.paused=nativeUntil,true
+            timer=nil
+            return 'native unavailable'
+        end
+        if call('CAMERA::IS_SCREEN_FADED_OUT','->b') then
+            schedule.wake,schedule.paused=now+0.2,true
+            timer=nil
+            return 'fade'
+        end
         local clock=call('MISC::GET_GAME_TIMER','->i32')
         local elapsed=if timer then clock-timer else 1
-        timer=clock
-        if elapsed<=0 or elapsed>120 or step>0.12 then scanAt=0;return 'paused/gap' end
+        -- A scheduled sleep can exceed 120 ms. Reject real stalls and timer jumps.
+        local sampleGap=now-sampleAt
+        local allowedMs=max(120,sampleGap*1000+40)
+        timer,sampleAt=clock,now
+        schedule.paused=elapsed==0
+        if schedule.paused then
+            scanAt,schedule.wake=0,now+0.05
+            return 'paused/gap'
+        end
+        advanceGameplay(step)
+        if elapsed<0 or elapsed>allowedMs or step>0.12 then scanAt=0;return 'paused/gap' end
         if now >= nextCleanup then
             for h, expiry in pairs(cooldown) do
                 if now >= expiry then cooldown[h] = nil end
+            end
+            for h, cached in pairs(roadCache) do
+                if now >= cached.untilTime then roadCache[h] = nil end
             end
             nextCleanup = now + 2
         end
         local me = call("PLAYER::PLAYER_PED_ID", "->h")
         if not exists(me) then return 'no player' end
         local car = call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", me, false)
-        if not exists(car) then wake=now+0.20;timer=nil;return 'on foot' end
-        if driver(car) ~= me then wake=now+0.15;timer=nil;return 'not driver' end
+        if not exists(car) then schedule.wake=now+0.20;return 'on foot' end
+        if driver(car) ~= me then schedule.wake=now+0.15;return 'not driver' end
         local vx, vy, vz = velocity(car)
         if not sane(vx, vy, vz, 150) then return 'velocity' end
         local fx, fy, fz = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", car)
@@ -238,63 +786,70 @@ function bindPhysics(api)
         local speed = vx*fx + vy*fy
         if speed > 145 then return 'speed' end
         local sudden=prior and prior.car==car and prior.me==me and prior.speed-speed>1.5 and speed>=-1 and prior.gas
-        if speed<2 and not shield and not sudden then wake=now+0.09;timer=nil;return 'speed' end
+        if speed<2 and not sudden and not (prior and prior.target) then schedule.wake=now+0.09;return 'speed' end
         local x, y, z = position(car)
         if not sane(x, y, z, 100000) then return 'position' end
-        if call('ENTITY::IS_ENTITY_IN_AIR','h->b',car) then wake=now+0.05;return 'airborne' end
+        if call('ENTITY::IS_ENTITY_IN_AIR','h->b',car) then schedule.wake=now+0.05;return 'airborne' end
         if car~=ownType or now>=typeUntil then
-            if not roadCar(car,true) then wake=now+0.18;timer=nil;return 'own class' end
+            if not roadCar(car) then schedule.wake=now+0.18;return 'own class' end
             ownType,typeUntil=car,now+0.5
         end
         local down=api.input.is_down
         local gas=down('W') and not (down('S') or down('SPACE'))
         if prior and (prior.car~=car or prior.me~=me or prior.fx*fx+prior.fy*fy<0.94
-            or (prior.x-x)^2+(prior.y-y)^2+(prior.z-z)^2 > (prior.speed*0.12+2)^2) then prior=nil end
-        previous={car=car,me=me,fx=fx,fy=fy,speed=speed,x=x,y=y,z=z,gas=gas}
-        local result, recovered=nil,false
-        if prior and prior.target and exists(prior.target) then
+            or (prior.x-x)^2+(prior.y-y)^2+(prior.z-z)^2 > (prior.speed*max(0.12,sampleGap)+2)^2) then prior=nil end
+        local result,hit=nil,nil
+        if prior and prior.target and prior.target~=car and exists(prior.target) then
             local _,_,rise=velocity(prior.target)
-            result=if rise>prior.lift*0.35 then 'verified' else 'no lift'
+            -- Weak modes must not score an existing upward bounce as a launch.
+            result=if rise>max(prior.lift*0.35,prior.hit.rise) and rise<150 then 'verified' else 'no lift'
+            hit=prior.hit
         end
-        local function finish(reason)
-            -- Short, non-stacking window. Do not lock throttle or reset drift.
-            if not prior or not gas or not prior.gas or abs(vz)>=4 or speed < -1 then shield=nil end
-            if shield and now<=shield.untilTime and shield.fx*fx+shield.fy*fy>0.94
-                and abs(vx*fy-vy*fx)<max(4,shield.speed*0.35) and exists(shield.target) then
-                local loss=shield.speed-speed
-                if loss>max(0.45,shield.speed*0.018) and shield.left>0 then
-                    local delta=loss * (if level>=3 then 1 else level*0.4)
-                    call('ENTITY::SET_ENTITY_VELOCITY','h,v3->',car,vx+fx*delta,vy+fy*delta,vz)
-                    shield.left-=1
-                    recovered=true
-                end
-                if shield.left>0 then guard=shield end
-            end
-            if not guard and not previous.target then wake=scanAt end
-            return reason,result,recovered
-        end
-        if not prior then shield=nil;sudden=false end
-        if not gas then sudden=false end
-        if (speed<2 or now+0.00001<scanAt) and not sudden then return finish('sample') end
+        sudden=prior and sudden and gas
         local approach=if sudden then prior.speed else speed
-        scanAt=now+clamp(1.7/max(2,approach),0.035,0.085)
-        if not prior or sudden or now>=refreshAt then
+        -- Reuse one sample after consuming the previous target's readback.
+        sample.car,sample.me,sample.fx,sample.fy=car,me,fx,fy
+        sample.speed,sample.x,sample.y,sample.z,sample.gas=speed,x,y,z,gas
+        sample.target,sample.lift,sample.hit=nil,nil,nil
+        previous=sample
+        if (speed<2 or now+0.00001<scanAt) and not sudden then
+            schedule.wake=scanAt
+            return 'sample',result,hit
+        end
+        scanAt=now+clamp(1.7/max(2,approach),0.035,0.15)*scanScale
+        schedule.wake=scanAt
+        -- On a clear road, finish the sweep before replacing its list. As soon
+        -- as an actual vehicle is close again, use the normal refresh interval.
+        local swept = not list or sampled>=count
+        if not prior or sudden or (now>=refreshAt and (not clearRoad or swept)) then
             if not prior or sudden then clearRoad=false end
             sampled,nearSeen=0,false
             list,count=nearby(api,me,slot)
-            refreshAt=now+clamp(6/max(2,approach),0.10,0.25)
+            refreshAt=now+clamp(6/max(2,approach),0.10,0.40)*scanScale
         end
         local data,n=list,count
         if not data or type(n)~='number' then
+            -- Confirm an empty list once at normal cadence before backing off.
+            -- Treat a failed read as transient, never as proof of a clear road.
+            if prior and not sudden and wasEmpty and n=='no candidate' then
+                scanAt=now+clamp(3/approach,0.035,0.15)*scanScale
+                schedule.wake=scanAt
+            end
+            wasEmpty=n=='no candidate'
             refreshAt=scanAt
-            return finish(n)
+            return n,result,hit
         end
+        wasEmpty=false
         local reason,best,score='self/invalid',nil,math.huge
         local start=cursor%n
-        cursor=(start+min(10,n))%n
+        cursor=(start+min(TARGETS_PER_SCAN,n))%n
+        local lastMine=nil
         local detail=0
-        for j=0,min(10,n)-1 do
+        for j=0,min(TARGETS_PER_SCAN,n)-1 do
             local i=(start+j)%n
+            -- A short list may wrap back to the same protected cars every scan.
+            -- Resume at the first unchecked slot when the detail budget runs out.
+            if detail>=MAX_INTERCEPT_CHECKS then cursor=i;break end
             local target=buffer.readstring(data,40+i*16,16)
             if target==car then continue end
             if (cooldown[target] or 0)>now then reason='cooldown';continue end
@@ -317,44 +872,40 @@ function bindPhysics(api)
             local impact=if sudden and along<=5.2 and abs(lateral)<=2.2 then approach else speed
             local push,kick,lift=Plow.impulse(level,impact,along,lateral,tz-z,df+speed-impact,dr,side)
             if not push then reason='trajectory';continue end
-            if detail>=3 then break end
             detail+=1
-            local npc,skip,empty=checkTarget(target,me)
+            if detail==1 then lastMine=call('PLAYER::GET_PLAYERS_LAST_VEHICLE','->h') end
+            local npc,skip,empty=checkTarget(target,me,lastMine,now)
             if not npc then
                 if probes<6 then api.log('[TrafficPlow] intercept skipped: '..skip);probes+=1 end
                 reason=skip;continue
             end
             score=distance
-            local outF=ux*fx+uy*fy+push
-            local outR=if kick>0 then max(0,ux*fy-uy*fx)+kick else min(0,ux*fy-uy*fx)+kick
-            -- Preserve the lateral escape route even at the horizontal speed cap.
-            outR=clamp(outR,-110,110)
-            local room=sqrt(150^2-outR^2)
-            outF=clamp(outF,-room,room)
-            best={car=target,npc=npc,empty=empty,along=along,lateral=lateral,ox=fx*outF+fy*outR,oy=fy*outF-fx*outR,lift=lift}
+            best={car=target,npc=npc,empty=empty,forward=ux*fx+uy*fy,right=ux*fy-uy*fx,
+                push=push,kick=kick,lift=lift,lateral=lateral,speed=impact,rise=uz,moving=ux*ux+uy*uy>=1,roundId=s.roundId}
         end
         if not best then
             -- Back off only after an entire sweep without a nearby vehicle.
             -- Include the preceding batches when rotating through a dense list.
-            sampled+=min(n,10)
+            sampled+=min(n,TARGETS_PER_SCAN)
             if sampled>=n and not nearSeen then clearRoad=true end
-            if clearRoad then scanAt=now+min(0.095,3/approach) end
-            return finish(reason)
+            if clearRoad then
+                scanAt=now+clamp(3/approach,0.035,0.15)*scanScale
+                schedule.wake=scanAt
+            end
+            return reason,result,hit
         end
         local target=best.car
-        if not exists(target) or driver(target)~=best.npc or driver(car)~=me then return finish('seat changed') end
-        if best.empty then call('PHYSICS::ACTIVATE_PHYSICS','h->',target) end
-        local scale=min(1,150/max(1,sqrt(best.ox^2+best.oy^2)))
-        call('ENTITY::SET_ENTITY_VELOCITY','h,v3->',target,best.ox*scale,best.oy*scale,best.lift)
-        previous.target,previous.lift=target,best.lift
-        if gas and (not prior or prior.gas) then
-            shield={fx=fx,fy=fy,speed=if sudden and best.along<=5.2 and abs(best.lateral)<=2.2 then approach else speed,
-                target=target,untilTime=now+0.16,left=2}
+        if target==car or not exists(target) or driver(target)~=best.npc or driver(car)~=me then
+            return 'seat changed',result,hit
         end
-        if not prior then prior=previous end
+        if best.empty then call('PHYSICS::ACTIVATE_PHYSICS','h->',target) end
+        local outF,outR,lift=launch(s,best,now,side,level)
+        call('ENTITY::SET_ENTITY_VELOCITY','h,v3->',target,fx*outF+fy*outR,fy*outF-fx*outR,lift)
+        sample.target,sample.lift,sample.hit=target,lift,best
+        schedule.wake=0 -- read back once next tick, even when scans are throttled
         cooldown[target]=now+1.25
         side=-side
-        return finish('sent')
+        return 'sent',result,hit
     end
 end
 

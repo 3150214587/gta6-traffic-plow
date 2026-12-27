@@ -1,17 +1,85 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="220" viewBox="0 0 1200 220" role="img" aria-labelledby="title desc">
-  <title id="title">Controls · 快捷键</title>
-  <desc id="desc">Left bracket lowers strength, right bracket raises it, backslash or F2 toggles. The HUD shows three red bars at level 3.</desc>
-  <rect width="1200" height="220" rx="18" fill="#151626"/>
-  <path d="M704 32V188" stroke="#424456" stroke-width="2"/>
-  <g fill="#303144" stroke="#71748b" stroke-width="2">
-    <rect x="77" y="31" width="102" height="88" rx="14"/><rect x="300" y="31" width="102" height="88" rx="14"/><rect x="523" y="31" width="102" height="88" rx="14"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="434" viewBox="0 0 1200 434" role="img" aria-labelledby="title desc">
+  <title id="title">开路先锋 · 快捷键与技巧奖励示意 / Traffic Plow controls and sample rewards</title>
+  <desc id="desc">F2 or backslash toggles the mod. Brackets adjust strength. F3 cycles presets. Ctrl and backslash open or close the menu. In the menu, F3 selects the next item and Shift with F3 changes its value. The sample shows Road Sweeper for 100 points and a three-car chain worth 400 points including a 100-point bonus.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="0.35">
+      <stop stop-color="#111e34"/><stop offset="1" stop-color="#091321"/>
+    </linearGradient>
+    <linearGradient id="gold">
+      <stop stop-color="#ffda78"/><stop offset="1" stop-color="#ffb337"/>
+    </linearGradient>
+    <linearGradient id="teal">
+      <stop stop-color="#143d44"/><stop offset="1" stop-color="#14293b"/>
+    </linearGradient>
+    <style>
+      text { font-family: Arial, 'Microsoft YaHei', 'PingFang SC', 'Noto Sans CJK SC', sans-serif; font-weight: 700; fill: #f3f7ff }
+      .title { font-size: 22px; letter-spacing: 0.7px }
+      .key { font-family: Consolas, 'Liberation Mono', monospace; font-size: 20px; text-anchor: middle }
+      .zh { font-size: 19px }
+      .en { font-size: 16px; letter-spacing: 0.8px; text-anchor: end; fill: #bccce1 }
+      .sub { font-size: 15px; letter-spacing: 0.6px; fill: #bfd5e7 }
+      .mint { fill: #70f4d5 }
+      .ink { fill: #151e2b }
+      .number { font-size: 42px; font-style: italic }
+    </style>
+  </defs>
+  <rect width="1200" height="434" rx="18" fill="url(#sky)"/>
+  <path d="M552 32V402" stroke="#30425c"/>
+  <path d="M38 53l8-21h7l-8 21zm12 0 8-21h7l-8 21z" fill="#ffca56"/>
+  <text class="title" x="78" y="51">快捷键 / CONTROLS</text>
+  <g fill="#20344f" stroke="#405777" stroke-width="1.2">
+    <rect x="38" y="75" width="65" height="36" rx="7"/><rect x="137" y="75" width="50" height="36" rx="7"/>
+    <rect x="38" y="123" width="65" height="36" rx="7"/><rect x="137" y="123" width="50" height="36" rx="7"/>
+    <rect x="38" y="171" width="65" height="36" rx="7"/>
+    <rect x="38" y="219" width="65" height="36" rx="7"/><rect x="137" y="219" width="50" height="36" rx="7"/>
+    <rect x="38" y="311" width="65" height="36" rx="7"/>
+    <rect x="38" y="359" width="76" height="36" rx="7"/><rect x="148" y="359" width="50" height="36" rx="7"/>
   </g>
-  <g text-anchor="middle" fill="#fff5e7" font-family="Arial, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-weight="700">
-    <g font-size="53" font-family="Consolas, monospace"><text x="128" y="92">[</text><text x="351" y="92">]</text><text x="574" y="92">\</text></g>
-    <g font-size="24"><text x="128" y="159">减弱</text><text x="351" y="159">增强</text><text x="574" y="159">开关 / F2</text></g>
-    <g font-size="17" letter-spacing="2" fill="#c5c8db"><text x="128" y="189">WEAKER</text><text x="351" y="189">STRONGER</text><text x="574" y="189">TOGGLE</text><text x="952" y="58">HUD  /  2.5 s</text></g>
-    <rect x="755" y="80" width="394" height="82" rx="12" fill="#120a0d" stroke="#51404a"/>
-    <text x="952" y="119" font-size="24">TRAFFIC PLOW  ON  3/5  F2</text>
-    <path d="M777 141h63m9 0h63m9 0h63" stroke="#ff302e" stroke-width="10"/><path d="M993 141h63m9 0h63" stroke="#60302e" stroke-width="10"/>
+  <g class="key">
+    <text class="key" x="70" y="100">F2</text><text class="key" x="120" y="100">/</text><text class="key" x="162" y="100">\</text>
+    <text class="key" x="70" y="148">[</text><text class="key" x="120" y="148">/</text><text class="key" x="162" y="148">]</text>
+    <text class="key" x="70" y="196">F3</text>
+    <text class="key" x="70" y="244">Ctrl</text><text class="key" x="120" y="244">+</text><text class="key" x="162" y="244">\</text>
+    <text class="key" x="70" y="336">F3</text>
+    <text class="key" x="76" y="384">Shift</text><text class="key" x="131" y="384">+</text><text class="key" x="173" y="384">F3</text>
   </g>
+  <g class="zh">
+    <text x="222" y="100">开关</text><text x="222" y="148">力度 − / +</text>
+    <text x="222" y="196">切换预设</text><text x="222" y="244">开关菜单</text>
+    <text x="222" y="336">下一项</text><text x="222" y="384">切换值</text>
+  </g>
+  <text class="en" x="515" y="99">ON / OFF</text><text class="en" x="515" y="147">LEVEL − / +</text>
+  <text class="en" x="515" y="195">PRESETS</text><text class="en" x="515" y="243">MENU</text>
+  <text class="sub mint" x="38" y="289">菜单内 / IN MENU</text><path d="M186 283H515" stroke="#304860"/>
+  <text class="en" x="515" y="335">NEXT ITEM</text><text class="en" x="515" y="383">CHANGE VALUE</text>
+  <path d="M589 53l8-21h7l-8 21zm12 0 8-21h7l-8 21z" fill="#70f4d5"/>
+  <text class="title" x="629" y="51">技巧反馈 / SKILL REWARDS</text>
+  <text class="en" x="1162" y="49">示意 / PREVIEW</text>
+  <rect x="589" y="76" width="573" height="93" rx="12" fill="url(#gold)"/>
+  <path fill="#ffefbd" opacity="0.44" d="M598 169l45-93h58l-45 93zM666 169l45-93h9l-45 93z"/>
+  <g transform="translate(646 123) rotate(-22)" fill="#152035">
+    <path d="M-31-7h8l9-11H8L20-7l12 4v12h-5a9 9 0 0 0-18 0H-9a9 9 0 0 0-18 0h-4z"/>
+    <path d="M-18-7l6-8h7v8zm17 0v-8h7l9 8z" fill="#ffdc7e"/>
+    <circle cx="-18" cy="9" r="6.3"/><circle cx="18" cy="9" r="6.3"/>
+    <path d="M-40 1h5m-11 7h10m-6 7h14" fill="none" stroke="#152035" stroke-width="3" stroke-linecap="round"/>
+  </g>
+  <text class="ink" x="720" y="117" font-size="26">道路清道夫</text>
+  <text class="ink" x="721" y="144" font-size="17" letter-spacing="1.5">ROAD SWEEPER</text>
+  <path d="M974 94l-14 57" stroke="#513508" stroke-opacity="0.3" stroke-width="2"/>
+  <text class="ink" x="1132" y="140" text-anchor="end" font-size="50" font-style="italic">+100</text>
+  <rect x="589" y="190" width="573" height="206" rx="12" fill="#12253a" stroke="#2d485e"/>
+  <path d="M601 190h549q12 0 12 12v40H589v-40q0-12 12-12z" fill="url(#teal)"/>
+  <path d="M589 241h573" stroke="#70f4d5" stroke-width="3"/>
+  <g fill="none" stroke="#70f4d5" stroke-width="2.4" stroke-linecap="round">
+    <circle cx="624" cy="218" r="10"/><path d="M621 203h6m-3 0v4m0 6v5l4 2m4-10 3-3"/>
+  </g>
+  <text class="mint" x="649" y="223" font-size="20" letter-spacing="1">60s BOWLING</text>
+  <text x="1137" y="223" text-anchor="end" font-size="18">结算 / RESULTS</text>
+  <g text-anchor="middle">
+    <text class="sub" x="684" y="273">积分 / SCORE</text><text class="sub" x="875" y="273">最佳 / BEST</text><text class="sub" x="1066" y="273">车辆 / CARS</text>
+    <text class="number mint" x="684" y="322">400</text><text class="number" x="875" y="322">400</text><text class="number" x="1066" y="322">3</text>
+  </g>
+  <path d="M780 264v56m191-56v56M614 341h523" stroke="#324861"/>
+  <text class="mint" x="614" y="375" font-size="17">连击 / CHAIN ×3</text>
+  <text class="sub" x="1137" y="375" text-anchor="end">3 × 100　 +100 连击奖励 / BONUS</text>
 </svg>
