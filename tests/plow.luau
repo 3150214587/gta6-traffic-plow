@@ -65,7 +65,7 @@ local function run(s, expected)
             return if s.paused then 0 else frame*17
         end
         if n == 'CAMERA::IS_SCREEN_FADED_OUT' then return s.fade==true or (s.fadeAt and frame>=s.fadeAt) end
-        if n == 'PLAYER::PLAYER_PED_ID' then return handle('me') end
+        if n == 'PLAYER::PLAYER_PED_ID' then return if s.noPlayer then '' else handle('me') end
         if n == 'PLAYER::GET_PLAYERS_LAST_VEHICLE' then return handle(if s.lastMine then 'target' else 'ours') end
         if n == 'PHYSICS::ACTIVATE_PHYSICS' then
             assert(h=='target' or (s.fleet and h:match('^target%d+$')))
@@ -143,6 +143,7 @@ local function run(s, expected)
         local offset=tonumber(addr)-0x12340000
         local data=buffer.create(40+24*16)
         buffer.writeu32(data,16,if s.corrupt then 700 elseif s.dense then 24 else 3)
+        if s.highList and size>40 then buffer.writeu32(data,20,1) end
         if s.dense then for i=0,23 do buffer.writestring(data,40+16*i,handle('traffic'..i)) end end
         buffer.writestring(data,40,handle('ours'))
         buffer.writestring(data,56,handle(if s.fallback then 'protected' else 'ours'))
@@ -333,6 +334,7 @@ for _,k in ipairs({'CTRL','ALT','SHIFT'}) do run({key=113,modifier=k,level=3,sav
 run({speed=2,other=0},1);run({other=25},1);run({fallback=true,frames=1},1)
 run({none=true,frames=600},0);run({readback=true},1)
 run({pop=8},0);run({pop=0},0);run({corrupt=true},0);run({paused=true,delay=true},0)
+run({highList=true,frames=5},0)
 run({after=19,vx=2,vz=-1,gas=true},1)
 run({after=19,vx=2,vz=-1,gas=true,delay=true,frames=6},1)
 run({after=19,gas=true,brake=true},1);run({after=19,gas=true,dt=0.2},1)
@@ -353,6 +355,9 @@ run({frames=600,none=true,budget=80,calls=1150},0)
 run({frames=600,speed=0,budget=0},0)
 run({frames=600,foot=true,budget=0},0)
 run({frames=600,enabled=false,budget=0},0)
+-- A missing player ped is a loading-state condition, not a reason to poll
+-- native functions every frame. It should retry on the 200 ms cadence.
+run({frames=600,noPlayer=true,calls=150},0)
 run({after=0,gas=true,delay=true,frames=6},1)
 run({after=0,gas=true,delay=true,y=8,frames=6},0)
 run({after=5,gas=true,dropAt=4,frames=9},1)
@@ -518,6 +523,9 @@ run({frames=165,readback=true,despawn=2,respawn=145,options={challenge=true},
     session={chain=0,scored=1,score=100,unique=1}},2)
 run({frames=165,readback=true,despawn=2,fadeAt=3,options={challenge=true,events=true},
     session={chain=1,score=100},hud={[165]='60s BOWLING'}},1)
+local shortPausedClock=function(f) return (math.min(f,2)+math.max(0,f-100))*17 end
+run({frames=105,readback=true,gameTimer=shortPausedClock,
+    inspect={[102]=function(_,state) assert(state.scored==1,'cooldown expired during pause') end}},1)
 run({frames=3650,readback=true,despawn=2,respawn=3630,options={challenge=true},
     countdown={[3001]='normal',[3002]='amber',[3601]='amber'},
     hud={[3001]='11s BOWLING',[3002]='10s BOWLING',[3601]='1s BOWLING'},

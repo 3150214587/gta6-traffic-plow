@@ -1,12 +1,15 @@
 """Run from any checkout path with Python 3 and the three Luau CLI tools."""
 
 import argparse
+import hashlib
 import re
 import shutil
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from io import BytesIO
 from pathlib import Path
+from zipfile import ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -56,9 +59,38 @@ def check_docs(version):
     print("PASS: controls.svg, local documentation links and versions", flush=True)
 
 
+def package(stage, directory, version):
+    if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]*", version):
+        raise ValueError("Invalid package version")
+    files = {name: (stage / name).read_bytes() for name in (ENTRY, CORE, "LICENSE")}
+    data = BytesIO()
+    with ZipFile(data, "w") as archive:
+        for name, content in files.items():
+            # Fixed timestamp, permissions and stored bytes across hosts and zlib versions.
+            info = ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, content)
+    with ZipFile(data) as archive:
+        if archive.namelist() != list(files) or any(archive.read(k) != v for k, v in files.items()):
+            raise ValueError("ZIP does not match the tested files")
+
+    payload = data.getvalue()
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / f"Traffic-Plow-{version}.zip"
+    try:
+        with target.open("xb") as output:
+            output.write(payload)
+    except FileExistsError:
+        if target.read_bytes() != payload:
+            raise FileExistsError(f"Refusing to overwrite a different package at {target}") from None
+    print(f"PASS: {target}  SHA-256 {hashlib.sha256(payload).hexdigest()}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin-dir", type=Path, help="Luau tools folder if not on PATH")
+    parser.add_argument("--package-dir", type=Path, help="Write an install ZIP here after all checks pass")
     args = parser.parse_args()
     tools = {}
     for name in ("luau", "luau-compile", "luau-analyze"):
@@ -74,6 +106,8 @@ def main():
         for name in (CORE, ENTRY, SUITE):
             (stage / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, stage / name)
+        if args.package_dir:
+            shutil.copyfile(ROOT / "LICENSE", stage / "LICENSE")
         entry = (stage / ENTRY).read_text(encoding="utf-8")
         (stage / "tests/boot.luau").write_text(BOOT.replace("__ENTRY__", entry), encoding="utf-8")
 
@@ -90,6 +124,8 @@ def main():
         if not version:
             raise ValueError("Missing entry version")
         check_docs(version.group(1))
+        if args.package_dir:
+            package(stage, args.package_dir, version.group(1))
 
 
 if __name__ == "__main__":

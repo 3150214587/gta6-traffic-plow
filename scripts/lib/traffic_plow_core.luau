@@ -650,7 +650,8 @@ local function nearby(api, me, slot: buffer): (buffer?, number | string)
     if count==0 then return nil,'no candidate' end
     local n=min(24,count)
     local data=api.memory.read(addr,40+n*16)
-    if not data or buffer.len(data)<40+n*16 or buffer.readu32(data,16)~=count then return nil,'list changed' end
+    if not data or buffer.len(data)<40+n*16 or buffer.readu32(data,16)~=count
+        or buffer.readu32(data,20)~=0 then return nil,'list changed' end
     return data,n
 end
 
@@ -693,6 +694,16 @@ function bindPhysics(api, schedule, s, advanceGameplay)
     local wasEmpty=false
     local ownType, typeUntil = nil,0
     local nativeUntil = 0
+    local cooldownPauseAt, cooldownPaused = nil, 0
+    local function cooldownClock(now, frozen)
+        if frozen then
+            cooldownPauseAt = cooldownPauseAt or now
+        elseif cooldownPauseAt then
+            cooldownPaused += now-cooldownPauseAt
+            cooldownPauseAt = nil
+        end
+        return now-cooldownPaused-(if cooldownPauseAt then now-cooldownPauseAt else 0)
+    end
     local function checkTarget(target,me,lastMine,now)
         if not call('ENTITY::IS_ENTITY_A_VEHICLE','h->b',target) then return nil,'not vehicle' end
         local pop=population(target)
@@ -732,6 +743,7 @@ function bindPhysics(api, schedule, s, advanceGameplay)
         if level==0 then
             previous,timer,list=nil,nil,nil
             scanAt,refreshAt,nativeUntil,typeUntil=0,0,0,0
+            cooldownPauseAt,cooldownPaused=nil,0
             table.clear(roadCache)
             return
         end
@@ -745,6 +757,7 @@ function bindPhysics(api, schedule, s, advanceGameplay)
             return 'native unavailable'
         end
         if call('CAMERA::IS_SCREEN_FADED_OUT','->b') then
+            cooldownClock(now,true)
             schedule.wake,schedule.paused=now+0.2,true
             timer=nil
             return 'fade'
@@ -757,14 +770,16 @@ function bindPhysics(api, schedule, s, advanceGameplay)
         timer,sampleAt=clock,now
         schedule.paused=elapsed==0
         if schedule.paused then
+            cooldownClock(now,true)
             scanAt,schedule.wake=0,now+0.05
             return 'paused/gap'
         end
+        local cnow=cooldownClock(now,false)
         advanceGameplay(step)
-        if elapsed<0 or elapsed>allowedMs or step>0.12 then scanAt=0;return 'paused/gap' end
+        if elapsed<0 or elapsed>allowedMs or step>0.12 then cooldownClock(now,true);scanAt=0;return 'paused/gap' end
         if now >= nextCleanup then
             for h, expiry in pairs(cooldown) do
-                if now >= expiry then cooldown[h] = nil end
+                if cnow >= expiry then cooldown[h] = nil end
             end
             for h, cached in pairs(roadCache) do
                 if now >= cached.untilTime then roadCache[h] = nil end
@@ -772,7 +787,12 @@ function bindPhysics(api, schedule, s, advanceGameplay)
             nextCleanup = now + 2
         end
         local me = call("PLAYER::PLAYER_PED_ID", "->h")
-        if not exists(me) then return 'no player' end
+        if not exists(me) then
+            -- Loading screens can briefly expose no player ped. Avoid polling
+            -- every frame while keeping recovery responsive after 200 ms.
+            schedule.wake=now+0.20
+            return 'no player'
+        end
         local car = call("PED::GET_VEHICLE_PED_IS_USING", "h,b->h", me, false)
         if not exists(car) then schedule.wake=now+0.20;return 'on foot' end
         if driver(car) ~= me then schedule.wake=now+0.15;return 'not driver' end
@@ -852,7 +872,7 @@ function bindPhysics(api, schedule, s, advanceGameplay)
             if detail>=MAX_INTERCEPT_CHECKS then cursor=i;break end
             local target=buffer.readstring(data,40+i*16,16)
             if target==car then continue end
-            if (cooldown[target] or 0)>now then reason='cooldown';continue end
+            if (cooldown[target] or 0)>cnow then reason='cooldown';continue end
             if not exists(target) then continue end
             local tx,ty,tz=position(target)
             if not sane(tx,ty,tz,100000) then continue end
@@ -903,7 +923,7 @@ function bindPhysics(api, schedule, s, advanceGameplay)
         call('ENTITY::SET_ENTITY_VELOCITY','h,v3->',target,fx*outF+fy*outR,fy*outF-fx*outR,lift)
         sample.target,sample.lift,sample.hit=target,lift,best
         schedule.wake=0 -- read back once next tick, even when scans are throttled
-        cooldown[target]=now+1.25
+        cooldown[target]=cnow+1.25
         side=-side
         return 'sent',result,hit
     end

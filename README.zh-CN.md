@@ -147,7 +147,7 @@ HUD 默认中英双语。若绘制中文时报错或返回失败，本次运行�
 
 [提交问题](https://github.com/3150214587/gta6-traffic-plow/issues/new)时，请写明运行器、游戏构建、VISE 版本、档位、车型和其他驾驶模组，附上几行 `[TrafficPlow]` 日志。请遮掉本地路径和账号名。有状态条的短录屏尤其有用，可以区分“没选中车”和“已经触发但力度不足”。
 
-在仓库根目录运行 `luau tests/plow.luau` 可快速检查玩法。完整检查可用 Python 3 运行 [tests/check.py](tests/check.py)，命令为 `python -X utf8 tests/check.py`。若 Luau 工具未加入 PATH，追加 `--bin-dir "工具目录"`。脚本在临时目录验证编译、静态分析、入口加载、三种执行模式和文档。若 Windows 的临时路径也含中文，可为本次命令指定纯英文的 `TMPDIR`。
+在仓库根目录运行 `luau tests/plow.luau` 可快速检查玩法。完整检查可用 Python 3 运行 [tests/check.py](tests/check.py)，命令为 `python -X utf8 tests/check.py`。若 Luau 工具未加入 PATH，追加 `--bin-dir "工具目录"`。检查通过后追加 `--package-dir dist`，即可生成只含两个脚本和 MIT 许可证的可复现安装 ZIP。脚本在临时目录验证编译、静态分析、入口加载、三种执行模式和文档。若 Windows 的临时路径也含中文，可为本次命令指定纯英文的 `TMPDIR`。
 
 实机验收时，检查重复车辆、`CHECK`、2 秒技巧结算和 60 秒挑战。在倒计时最后 10 秒打开设置，过 15 秒再关闭，确认仍能看到成绩。分别测试极简 HUD、英文回退和关闭后的战报。
 
