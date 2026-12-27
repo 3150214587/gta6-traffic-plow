@@ -44,19 +44,38 @@ print('PASS: entry, missing module, bad exports and version mismatch')
 """
 
 
-def check_docs(version):
+def check_docs(version, core):
     svg = ET.parse(ROOT / "docs/controls.svg").getroot()
     labels = {node.text for node in svg.findall(".//{http://www.w3.org/2000/svg}text")}
     if not {"道路清道夫", "ROAD SWEEPER", "+100", "400", "60s BOWLING"} <= labels:
         raise ValueError("Missing reward labels in controls.svg")
+    # The player guides expose the same ten strength levels as the core.
+    columns = []
+    for field in ("forward", "rebound", "sideways", "upward"):
+        array = re.search(rf"^local {field} = \{{([^}}]+)\}}", core, re.MULTILINE)
+        if not array:
+            raise ValueError(f"Cannot read {field} levels from the core")
+        columns.append([float(value) for value in array[1].split(",")])
+    if any(len(col) != 10 for col in columns):
+        raise ValueError("Expected ten strength levels")
+    expected = [(i, *row) for i, row in enumerate(zip(*columns), 1)]
     for name in ("README.md", "README.zh-CN.md"):
         doc = (ROOT / name).read_text(encoding="utf-8")
-        if f"[TrafficPlow] {version} ready" not in doc:
+        if f"[TrafficPlow] {version} ready" not in doc or f"Traffic-Plow-{version}.zip" not in doc:
             raise ValueError(f"{name} has a stale version")
+        rows = re.findall(r"^\|((?:\s*\d+(?:\.\d+)?\s*\|){5})$", doc, re.MULTILINE)
+        levels = [tuple(map(float, row.split("|")[:-1])) for row in rows]
+        if levels != expected:
+            raise ValueError(f"{name} strength table differs from the core")
+        # The linked section titles use only letters and spaces in both guides.
+        anchors = {title.lower().replace(" ", "-") for title in re.findall(r"^## (.+)$", doc, re.MULTILINE)}
+        for anchor in re.findall(r"\]\(#([^)]+)\)", doc):
+            if anchor not in anchors:
+                raise ValueError(f"{name} links to missing section #{anchor}")
         for target in re.findall(r"\]\(([^#:)]+)\)", doc):
             if not (ROOT / target).is_file():
                 raise FileNotFoundError(f"{name} links to {target}")
-    print("PASS: controls.svg, local documentation links and versions", flush=True)
+    print("PASS: controls.svg, links, headings, strength tables and package versions", flush=True)
 
 
 def package(stage, directory, version):
@@ -123,7 +142,7 @@ def main():
         version = re.search(r"local version = '([^']+)'", entry)
         if not version:
             raise ValueError("Missing entry version")
-        check_docs(version.group(1))
+        check_docs(version.group(1), (stage / CORE).read_text(encoding="utf-8"))
         if args.package_dir:
             package(stage, args.package_dir, version.group(1))
 

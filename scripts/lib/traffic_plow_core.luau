@@ -1,5 +1,5 @@
 -- Traffic Plow: clear occupied and parked road vehicles without global physics changes.
-local Plow = {VERSION='0.5.1-alpha'}
+local Plow = {VERSION='0.5.2-alpha'}
 local abs, min, max, sqrt = math.abs, math.min, math.max, math.sqrt
 local MAX_LEVEL, DEFAULT_LEVEL = 10, 3
 local TARGETS_PER_SCAN, MAX_INTERCEPT_CHECKS = 8, 3
@@ -466,6 +466,8 @@ function Plow.start(api, options)
             combo,s.redraw=0,true
             table.clear(s.seen)
         end
+        -- Use this same time base for target cooldowns across pauses and toggles.
+        return playTime
     end
     local function preset()
         return PRESETS[presetIndex] or CUSTOM
@@ -636,20 +638,19 @@ end
 -- 1.0.2.1: GET_PED_NEARBY_VEHICLES returns a managed list through the
 -- output slot. Only copy its short list of handles; never keep its address.
 -- Layout: https://kerosene.gg/research/world/population-and-traffic/
-local function nearby(api, me, slot: buffer): (buffer?, number | string)
-    if not api.memory or not api.memory.read then return nil,'list unavailable' end
+local function nearby(api, me, slot: buffer, read): (buffer?, number | string)
     buffer.fill(slot,0,0)
     api.native.call('PED::GET_PED_NEARBY_VEHICLES','h,buf->',me,slot)
     local hi,lo = buffer.readu32(slot,4),buffer.readu32(slot,0)
     if hi>=0x8000 or (hi==0 and lo<0x10000) or lo%8~=0 then return nil,'no candidate' end
     local addr=string.format('0x%X%08X',hi,lo)
-    local head=api.memory.read(addr,40)
+    local head=read(addr,40)
     if not head or buffer.len(head)<40 then return nil,'list unreadable' end
     local count=buffer.readu32(head,16)
     if count>512 or buffer.readu32(head,20)~=0 then return nil,'list invalid' end
     if count==0 then return nil,'no candidate' end
     local n=min(24,count)
-    local data=api.memory.read(addr,40+n*16)
+    local data=read(addr,40+n*16)
     if not data or buffer.len(data)<40+n*16 or buffer.readu32(data,16)~=count
         or buffer.readu32(data,20)~=0 then return nil,'list changed' end
     return data,n
@@ -694,16 +695,6 @@ function bindPhysics(api, schedule, s, advanceGameplay)
     local wasEmpty=false
     local ownType, typeUntil = nil,0
     local nativeUntil = 0
-    local cooldownPauseAt, cooldownPaused = nil, 0
-    local function cooldownClock(now, frozen)
-        if frozen then
-            cooldownPauseAt = cooldownPauseAt or now
-        elseif cooldownPauseAt then
-            cooldownPaused += now-cooldownPauseAt
-            cooldownPauseAt = nil
-        end
-        return now-cooldownPaused-(if cooldownPauseAt then now-cooldownPauseAt else 0)
-    end
     local function checkTarget(target,me,lastMine,now)
         if not call('ENTITY::IS_ENTITY_A_VEHICLE','h->b',target) then return nil,'not vehicle' end
         local pop=population(target)
@@ -743,7 +734,6 @@ function bindPhysics(api, schedule, s, advanceGameplay)
         if level==0 then
             previous,timer,list=nil,nil,nil
             scanAt,refreshAt,nativeUntil,typeUntil=0,0,0,0
-            cooldownPauseAt,cooldownPaused=nil,0
             table.clear(roadCache)
             return
         end
@@ -757,7 +747,6 @@ function bindPhysics(api, schedule, s, advanceGameplay)
             return 'native unavailable'
         end
         if call('CAMERA::IS_SCREEN_FADED_OUT','->b') then
-            cooldownClock(now,true)
             schedule.wake,schedule.paused=now+0.2,true
             timer=nil
             return 'fade'
@@ -770,13 +759,19 @@ function bindPhysics(api, schedule, s, advanceGameplay)
         timer,sampleAt=clock,now
         schedule.paused=elapsed==0
         if schedule.paused then
-            cooldownClock(now,true)
             scanAt,schedule.wake=0,now+0.05
             return 'paused/gap'
         end
-        local cnow=cooldownClock(now,false)
-        advanceGameplay(step)
-        if elapsed<0 or elapsed>allowedMs or step>0.12 then cooldownClock(now,true);scanAt=0;return 'paused/gap' end
+        local cnow=advanceGameplay(step)
+        if elapsed<0 or elapsed>allowedMs or step>0.12 then scanAt=0;return 'paused/gap' end
+        -- A missing list reader cannot find targets. Still finish a pending
+        -- velocity readback, which only uses natives. Retry transient read
+        -- failures at the usual scan rate when the reader itself is present.
+        local read=api.memory and api.memory.read
+        if type(read)~='function' and not (prior and prior.target) then
+            schedule.wake=now+0.5
+            return 'list unavailable'
+        end
         if now >= nextCleanup then
             for h, expiry in pairs(cooldown) do
                 if cnow >= expiry then cooldown[h] = nil end
@@ -825,6 +820,10 @@ function bindPhysics(api, schedule, s, advanceGameplay)
             result=if rise>max(prior.lift*0.35,prior.hit.rise) and rise<150 then 'verified' else 'no lift'
             hit=prior.hit
         end
+        if type(read)~='function' then
+            schedule.wake=now+0.5
+            return 'list unavailable',result,hit
+        end
         sudden=prior and sudden and gas
         local approach=if sudden then prior.speed else speed
         -- Reuse one sample after consuming the previous target's readback.
@@ -844,7 +843,7 @@ function bindPhysics(api, schedule, s, advanceGameplay)
         if not prior or sudden or (now>=refreshAt and (not clearRoad or swept)) then
             if not prior or sudden then clearRoad=false end
             sampled,nearSeen=0,false
-            list,count=nearby(api,me,slot)
+            list,count=nearby(api,me,slot,read)
             refreshAt=now+clamp(6/max(2,approach),0.10,0.40)*scanScale
         end
         local data,n=list,count

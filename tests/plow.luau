@@ -161,7 +161,8 @@ local function run(s, expected)
         buffer.copy(part,0,data,offset,size)
         return part
     end
-    local session=plow.start({time=if s.noTimer then nil else {clock=clock},memory={read=read},native={available=available,
+    local memory={read=read}
+    local session=plow.start({time=if s.noTimer then nil else {clock=clock},memory=if s.noMemory then nil else memory,native={available=available,
         handle_valid=function(h) return #h==16 and h~=handle('') and h~=handle('stale') end,call=call},
         storage={get=function(k) return storage[k] end,set=function(k,v)
             assert(preferences[k] and type(v)~='table', 'unexpected persisted setting '..k)
@@ -186,6 +187,8 @@ local function run(s, expected)
     for i=1,(s.frames or 2) do
         key=if s.keys then s.keys[i] elseif i==1 then s.key else nil
         frame=i
+        if s.memoryUntil then memory.read=if i<=s.memoryUntil then nil else read end
+        if s.loseReaderAt and i==s.loseReaderAt then memory.read=nil end
         candidates,details,writes=0,0,0
         local firstLabel=#labels+1
         countdownColor=nil
@@ -291,10 +294,20 @@ run({frames=250,readback=true,despawn=2,log='sent=1 verified=1 recoil=0',timing=
 run({frames=60,key=113,saved=3,mission='target',calls=0,checks=0},0)
 run({frames=25,unavailableUntil=25,checks=1,calls=0},0)
 run({frames=35,unavailableUntil=25,checks=3},1) -- retry, then verify readiness on readback
+-- Without a list reader there is no reason to poll the car and its driver at
+-- full speed. A restored binding must work without restarting the script.
+run({frames=600,noMemory=true,budget=0,checks=20,calls=40,log='list unavailable'},0)
+run({frames=35,memoryUntil=25,budget=1,readback=true,checks=3,session={points=100}},1)
+run({frames=65,memoryUntil=55,budget=1,readback=true,checks=4,session={points=100}},1)
+run({frames=90,loseReaderAt=2,budget=1,readback=true,checks=4,session={points=100,total=1}},1)
 -- An outage immediately after sending must discard the old sample, then recover.
 run({frames=35,outage=function(f) return f>=2 and f<30 end,checks=3,
     absent={'ROAD SWEEPER'},session={total=0,points=0}},1)
-run({frames=90,outage=function(f) return f>=2 and f<30 end,readback=true,
+-- Recovery must respect the rest of the target's 1.25s of active play, even
+-- when the first readback was lost. A fresh launch can then score normally.
+run({frames=90,outage=function(f) return f>=2 and f<30 end,
+    session={total=0,points=0}},1)
+run({frames=120,outage=function(f) return f>=2 and f<30 end,readback=true,
     session={total=1,points=100}},2)
 run({stale=true,wakes=0},0)
 run({tilt=true,frames=10},1)
@@ -526,6 +539,20 @@ run({frames=165,readback=true,despawn=2,fadeAt=3,options={challenge=true,events=
 local shortPausedClock=function(f) return (math.min(f,2)+math.max(0,f-100))*17 end
 run({frames=105,readback=true,gameTimer=shortPausedClock,
     inspect={[102]=function(_,state) assert(state.scored==1,'cooldown expired during pause') end}},1)
+-- The same car stays nearby throughout an outage. Timer, cooldown and scoring
+-- must resume together, with no extra launch on the recovery frame.
+local function longOutage(f) return f>2 and f<=153 end
+run({frames=165,readback=true,outage=longOutage,options={challenge=true},
+    session={total=1,chain=1,score=100},hud={[165]='60s BOWLING'}},1)
+run({frames=245,readback=true,outage=longOutage,options={challenge=true},
+    session={total=2,chain=1,score=100,unique=1}},2)
+-- Toggling after a pause must not put existing cooldowns on a new time base.
+run({frames=110,readback=true,gameTimer=shortPausedClock,
+    keys={[104]=113,[105]=113},session={total=1,points=100}},1)
+run({frames=180,readback=true,keys={[3]=113,[155]=113},
+    session={total=1,points=100}},1)
+run({frames=240,readback=true,keys={[3]=113,[155]=113},
+    session={total=2,points=200}},2)
 run({frames=3650,readback=true,despawn=2,respawn=3630,options={challenge=true},
     countdown={[3001]='normal',[3002]='amber',[3601]='amber'},
     hud={[3001]='11s BOWLING',[3002]='10s BOWLING',[3601]='1s BOWLING'},

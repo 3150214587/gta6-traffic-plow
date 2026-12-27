@@ -1,158 +1,253 @@
-# Traffic Plow — GTA VI vehicle ramming mod for VISE Luau
+# Traffic Plow for GTA VI
 
-**English** · [简体中文：开路先锋](README.zh-CN.md) · [Last published ZIP (0.3.1)](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [Watch the 17-second demo (MP4)](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4) · [Report an issue](https://github.com/3150214587/gta6-traffic-plow/issues)
+**English** · [简体中文](README.zh-CN.md) · [Download main source](https://github.com/3150214587/gta6-traffic-plow/archive/refs/heads/main.zip) · [Report an issue](https://github.com/3150214587/gta6-traffic-plow/issues)
 
-**Traffic Plow (开路先锋)** is an open-source GTA 6 single-player driving mod. It throws moving NPC vehicles and parked cars up and out of your lane while leaving your car’s mass, engine torque, grip and velocity untouched. Inspired by the heavy-car effect in GTA San Andreas.
+Part a queue of cars at an intersection or see how many different vehicles you can lift in 60 seconds. Traffic Plow is a VISE Luau driving mod for single-player GTA VI. Inspired by the heavy-car effect in GTA San Andreas, it launches NPC traffic and empty cars ahead of you. It reads your car's motion and leaves shifting, braking and handling to the game and your driving mods.
 
-**Source preview 0.5.1-alpha** uses the two Luau files below. Fresh settings start with Paper (level 3), Classic launches, skill rewards and parked cars enabled. Open settings with `Ctrl + \`. Upgrades keep the saved level. The linked ZIP and demo are for 0.3.1 and predate these features.
+**For seven launch styles, skill chains and the timed challenge, use both scripts from `main`.** This project targets offline free roam on Windows. Press `F2` and check for `OFF` before starting a mission. The filters cannot identify every scripted vehicle.
 
-![A pink SUV drives through an intersection as a silver sedan flips overhead in GTA VI.](docs/cover.jpg)
+| Version | What to download |
+| --- | --- |
+| **0.5.2-alpha source preview** | Use the [entry script](scripts/traffic_plow.luau) and [core module](scripts/lib/traffic_plow_core.luau) together. This guide covers that pair. Simulation checks have passed. In-game verification is pending. |
+| **0.3.1-alpha archive** | [Older install ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17-second gameplay video](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4). This build predates the settings menu and challenges described below. |
 
-[Install](#installation) · [Controls](#controls) · [Driving challenges](#driving-challenges) · [Troubleshooting](#troubleshooting) · [Compatibility](#compatibility) · [Uninstall](#uninstall)
+In 0.5.2 a car keeps its remaining cooldown through a native outage or a switch off and back on. If the vehicle list reader is missing, the mod checks again every half second and still attempts to verify a launch already in flight.
 
-## One pink SUV, three encounters
+[Installation](#installation) · [First drive](#first-drive) · [Controls](#controls) · [Launch styles](#launch-styles) · [Scoring and challenges](#scoring-and-challenges) · [Troubleshooting](#troubleshooting) · [Performance](#performance) · [Compatibility and uninstall](#compatibility-and-uninstall) · [Development and feedback](#development-and-feedback)
+
+![In the older gameplay recording a silver sedan tumbles above an intersection as a pink SUV drives through.](docs/cover.jpg)
 
 | Sedan at the lights | Bus and van, back to back | Parked patrol car |
 | :---: | :---: | :---: |
-| ![A sedan tumbles high above the intersection as the SUV continues forward.](docs/sedan.gif) | ![A bus and a van leave the lane in succession as the SUV accelerates.](docs/bus.gif) | ![A stationary patrol car flips under a canopy at low speed.](docs/parked.gif) |
+| ![A sedan flips above the crossing.](docs/sedan.gif) | ![A bus and van tumble out of the lane.](docs/bus.gif) | ![A parked patrol car flips under a canopy.](docs/parked.gif) |
 
-These clips are from the same offline drive at **level 5**. Watch the top of the screen for `LIFT`. The pink SUV, badges, speedometer and other mods in the recording are not included. Traffic Plow does not increase top speed.
+All clips come from one offline drive with 0.3.1, Victory Bogdy and **level 5**. Look for `LIFT` at the top. The SUV, badges, speedometer and other mods in the recording are separate downloads.
 
 ## Installation
 
-| Requirement | What to use |
-| --- | --- |
-| Build | 0.5.1-alpha source preview · Windows · offline free roam · in-game testing pending |
-| Game and runtime | GTA VI build **1.0.2.1** · [VISE](https://github.com/letilav0/VISE) **1.0.0** with Luau enabled and the matching native profile |
-| Test files | [Entry script](scripts/traffic_plow.luau) and [core module](scripts/lib/traffic_plow_core.luau) |
+The target setup is GTA VI build **1.0.2.1** with [VISE](https://github.com/letilav0/VISE) **1.0.0**. Enable Luau, use a native profile that matches your game build and check that `vise.log` records script loading. The nearby vehicle list layout may differ on other builds.
 
-1. Close the game. Check that both files show `0.5.1-alpha` before replacing an older pair.
-2. Find `vise.ini` in the installation you launch. Place both files at the relative paths below and keep other mods intact. On startup, check `vise.log` for `[TrafficPlow] 0.5.1-alpha ready`.
-3. Enter offline free roam as the driver of a road car. The effect starts **ON** with fresh settings. If you press `F2` to check the status and see `OFF`, press again to enable it.
-4. Drive straight toward a slower car at about **30 km/h**. Hold `W` and look for `LIFT`. Turn the mod **OFF before missions** because it cannot identify every scripted vehicle.
+1. Close the game. Find `vise.ini` in the runner you actually launch. If upgrading, back up the existing Traffic Plow files outside the scripts folder and note any remapped keys.
+2. Select **Code → Download ZIP** on GitHub. Extract it and open `gta6-traffic-plow-main`. Copy only the two files in the tree below, merging them into the existing `scripts` folder. Keep the other mods in place. You can also open each script linked above and select **Download raw file**.
+3. Check for an extra `.txt` or `.html` extension or a nested `scripts/scripts` directory. The entry's `version` must match `Plow.VERSION` in the core. If using an install ZIP built by this repository's test runner, start at the `scripts` folder inside it.
+4. Launch the game. Look for `[TrafficPlow] 0.5.2-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
 
 ```text
-Folder containing vise.ini/
-├── vise.ini                         (already installed)
+Runner folder/
+├── vise.ini
 └── scripts/
     ├── traffic_plow.luau
     └── lib/
         └── traffic_plow_core.luau
 ```
 
+With fresh settings, expect a line like this.
+
+```text
+[TrafficPlow] 0.5.2-alpha ready; enabled=true level=3 preset=paper mode=classic
+```
+
+## First drive
+
+Take the driver's seat in an ordinary car on a straight, level road in offline free roam. Fresh settings start with Classic, Paper level 3, skill rewards and empty vehicles enabled. The startup panel fades. To check again, tap `F2` once and tap again if the panel says `OFF`.
+
+Approach a slower car from directly behind at about **30 km/h**. Keep moving forward. On a keyboard, hold `W` without braking or using the handbrake. Watch for `SENT`, `LIFT` or `CHECK`. A quick readback may leave only the last indicator visible. For an ordinary scoring lift, look for `LIFT` and `+100`.
+
+To match the **level 5** setting in the clips, press `]` twice from level 3. Keep Classic selected and disable Frenzy and random events. The actual trajectory depends on the cars, closing speed, road and collision. Press `F2` to finish. If you have any verified lifts, a short driving report appears.
+
 ## Controls
 
-![Controls and sample rewards. One ordinary lift earns 100 points. Three different cars in a chain earn 400 points.](docs/controls.svg)
+![Keyboard controls and sample rewards. Three different ordinary cars in a chain earn 400 points.](docs/controls.svg)
 
-| Key | In-game action |
+| Key | Action |
 | --- | --- |
-| `F2` or `\` | Toggle at any time, including while the menu is open. Toggling from level 0 starts at 3. |
-| `[` / `]` | Lower or raise the level. Nonzero levels enable the mod. Level 0 turns it off. |
-| `F3` | Outside the menu, cycle Paper (3), Bulldozer (6) and Mayhem (10). After a manual adjustment the next preset is Paper. |
-| `Ctrl + \` | Open or close settings. Driving continues while the menu is open. |
-| `F3` / `Shift + F3` in settings | Move to the next row / change the current value. |
+| `F2` or `\` | Toggle the mod and close the menu if open. Enabling from level 0 returns to Paper level 3. |
+| `[` / `]` | Decrease or increase strength outside the menu. Level 0 disables the mod. Levels 1–10 enable it. |
+| `F3` | Outside settings, cycle Paper 3 → Bulldozer 6 → Mayhem 10. After a manual adjustment the next preset is Paper. |
+| `Ctrl + \` | Open or close settings. The menu always opens on row 1. Driving and challenge time continue. |
+| `F3` in settings | Advance one row, wrapping from 10 to 1. |
+| `Shift + F3` in settings | Change the selected option. Release Shift before pressing F3 to move again. |
 
-**Check for OFF before starting a mission.** Choosing a nonzero level or switching presets enables the mod. The switch, level, preset and regular options save automatically. Challenge progress, points and records last for the session only.
+**Start a timed round.** Stop somewhere safe. Press `Ctrl + \`, tap `F3` once to reach row 2, press `Shift + F3` to set it to `ON` and close with `Ctrl + \`. If you see `ENABLE MOD TO START`, press `F2`. When `60s BOWLING READY` appears, drive toward your first target. The first scoring lift starts the countdown.
 
-The menu follows this order. Fresh settings enable skill rewards and parked cars. Other optional effects and restrictions start off.
+| Row | Setting | Default and behavior |
+| --- | --- | --- |
+| 1 | MODE | Classic. Change style without changing strength. |
+| 2 | 60s BOWLING | Off. Start with any launch style. Switch again to cancel the round. |
+| 3 | REWARDS | On. Turning it off hides the skill ribbon while scoring continues. |
+| 4 | FRENZY | Off. Scoring chains strengthen subsequent launches up to the speed caps. |
+| 5 | EVENTS | Off. Scoring lifts can trigger timed events. Switching off ends the current effect. |
+| 6 | PARKED | On. Turning it off skips every driverless vehicle, including cars still rolling. |
+| 7 | STRICT | Off. When enabled, both the car and its driver, if present, must be types 1–5. Row 6 still applies. |
+| 8 | COMPACT | Off. Shortens driving notices and hides chain details and the next bonus on the ribbon. |
+| 9 | POSITION | Top center. Move the panel to the upper left or right to clear other gauges. |
+| 10 | PERFORMANCE | Off. When on, the scan interval is at least 1.5 times the normal interval. Try it in dense traffic. |
 
-| Option | Effect |
+The switch, level, preset and regular settings save automatically. Challenges, points, achievements and records last for the current script session. The HUD shows Simplified Chinese and English together. If drawing text raises an error or returns false, it switches to English for the session. If the font silently draws boxes, read the English labels beside them.
+
+<details>
+<summary>Remap keys or disable conflicting bracket shortcuts</summary>
+
+Close the game and edit only `options.keys` in the [entry script](scripts/traffic_plow.luau). This example disables the bracket keys but keeps presets on `F3` and both toggle keys. The numbers are Windows virtual key codes.
+
+```luau
+keys = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0, raise=0},
+```
+
+`backslash` controls the single-key toggle and the Ctrl menu shortcut. `preset` controls presets, row selection and the Shift shortcut for changing a value. Setting either to 0 removes the corresponding menu controls. Pick distinct keys and restart to test. Holding Alt suppresses shortcuts.
+
+</details>
+
+## Launch styles
+
+The level sets the base strength. The style distributes it across forward push, sideways kick and vertical lift. These factors are relative to Classic, before extra multipliers and caps.
+
+| Style | Push | Side | Lift | Try it for |
+| --- | ---: | ---: | ---: | --- |
+| CLASSIC | 1.00 | 1.00 | 1.00 | First drives and comparisons |
+| ROCKET | 0.60 | 0.35 | 2.20 | Height at an open intersection |
+| BOWLING | 1.65 | 0.15 | 0.48 | Pushing the lead car down a queue |
+| SPLIT | 0.65 | 1.45 | 0.75 | Parting traffic according to each car's side |
+| HEAVY | 1.22 | 0.55 | 0.28 | Strong forward motion with less lift |
+| SPRING | 0.28 | 0.18 | 1.55 | A vertical bounce with little forward push |
+| RANDOM | — | — | — | One of the six styles per launch with a further 0.91–1.10 multiplier |
+
+<details>
+<summary>Strength levels and speed caps</summary>
+
+Speeds are in m/s. Base push uses the larger of the minimum push and closing speed times the coefficient. Side and lift also take a closing-speed factor between 0.95 and 1.05. These values do not predict flight height or distance by themselves.
+
+| Level | Minimum push | Coefficient | Side | Lift |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 0.80 | 9 | 3 |
+| 2 | 10 | 1.35 | 22 | 9 |
+| 3 | 17 | 1.98 | 46 | 21 |
+| 4 | 25 | 2.15 | 68 | 30 |
+| 5 | 36 | 2.50 | 95 | 40 |
+| 6 | 44 | 2.70 | 110 | 46 |
+| 7 | 53 | 2.90 | 128 | 53 |
+| 8 | 63 | 3.10 | 148 | 60 |
+| 9 | 74 | 3.30 | 170 | 68 |
+| 10 | 87 | 3.50 | 195 | 76 |
+
+Horizontal target speed is capped at 150 m/s for levels 1–5. The cap increases by 18 m/s per level to 240 m/s at level 10. Vertical speed is capped at 80 m/s. The lateral component also has a limit. High levels combined with Frenzy or an event may already reach these caps.
+
+</details>
+
+## Scoring and challenges
+
+`HITS` counts launch requests. A subsequent velocity reading must confirm enough upward motion before `LIFTS` and `COMBO` increase. An ordinary scoring lift earns 100 points. A car moving toward you at more than 2 m/s along your forward axis earns 150.
+
+| Indicator | How to read it |
 | --- | --- |
-| 1 · Launch style | Cycle Classic, Rocket, Bowling, Split, Heavy, Spring and Random independently of the strength level. |
-| 2 · 60-second bowling challenge | Arm a round with any launch style. The first confirmed lift starts the timer. |
-| 3 · Skill rewards | Show the skill name and points earned. |
-| 4 · Frenzy | At combos of 3, 5, 10 and 20, launch multipliers rise to 1.10, 1.20, 1.35 and 1.50. Target speed caps still apply. |
-| 5 · Random events | Successful lifts can trigger timed effects at intervals. Look for extra lift, forward pushes, alternating sides, a lucky hit or double points. |
-| 6 · Parked cars | Turn off to skip vehicles without a driver. |
-| 7 · Strict filtering | Accept only vehicles and drivers of types 1–5. The parked car setting still applies. |
-| 8 · Compact HUD | Show fewer details while driving. |
-| 9 · HUD position | Choose top center (default), top left or top right. |
-| 10 · Performance priority | Scan less often. Try it in dense traffic. |
+| `COMBO` / `MAX` | Every confirmed lift counts, including repeats. Two seconds without one resets COMBO. MAX keeps your longest combo this session. |
+| `CHAIN` / `PTS` | Each car scores once per COMBO. After two seconds without a new scoring car, `CHAIN BANKED` shows the chain total. Repeats cannot extend the skill timer or sustain Frenzy. |
+| `NEXT x3 +100` | The third scoring car earns 100 extra points. The fifth and tenth add 250 and 500 respectively. The twentieth earns a title without an extra chain bonus. |
+| `FRENZY` | When enabled, chains of 3, 5, 10 and 20 multiply subsequent launches by 1.10, 1.20, 1.35 and 1.50 respectively. |
 
-The HUD includes Simplified Chinese and English. If the renderer raises an error or returns false, the HUD switches to English for the session. English labels remain visible even if the font silently substitutes boxes for missing glyphs.
+With less than two seconds between scoring lifts, three different ordinary cars earn **100 + 100 + 200 = 400 points**. If the third is oncoming, the total rises to 450. Double Points multiplies that lift's base points and bonus together. Only one skill title appears per lift. Another title can take the place of the chain title while the points still count.
 
-## Driving challenges
+<details>
+<summary>Skill titles and achievements</summary>
 
-Try Split at a queue of cars to send traffic out to either side. Switch to Bowling to push the lead car forward. Rocket and Spring favor vertical motion, while Heavy keeps cars closer to the ground.
+| Title | Trigger |
+| --- | --- |
+| Road Sweeper / Space Maker | Score a normal lift / score an empty car moving horizontally below 1 m/s. |
+| Slalom | Alternate sides for at least three consecutive scoring cars. A lateral offset under 0.16 m in either direction counts as centered and breaks the pattern. |
+| Low Gear Hero / Fast Lane | Score three in a row below 30 km/h / score above 150 km/h. |
+| Upstream / Counterflow | Score an oncoming vehicle / score three oncoming vehicles in a row. |
+| Triple Play / Precision Run / Street Sweep / Unstoppable | Reach 3 / 5 / 10 / 20 vehicles in a scoring chain. |
+| Lot Legend / City Legend | Score 10 parked cars / 100 scoring lifts during this script session. |
 
-**Skill chains.** `HITS` counts launch requests. Only a lift confirmed on the next sample (`LIFT` / `verified`) increases `LIFTS` and `COMBO`. A regular lift earns Road Sweeper (+100). Try alternating left and right approaches, meeting oncoming traffic, clearing a lane at speed or stringing together low-speed lifts. Skill checks use pre-launch speed, position and travel direction. A centered approach counts for neither side.
+</details>
 
-**Two counters track your run.** `COMBO` counts every confirmed lift and resets after two seconds without one. `MAX` shows the session's longest combo. A car scores once per combo. Repeat lifts keep the combo going but do not extend the skill timer, sustain Frenzy or advance Lot Legend and City Legend.
+### 60-second street bowling
 
-`CHAIN` counts scoring vehicles. After two seconds without a new scoring vehicle, the HUD shows the chain total. The third, fifth and tenth scoring vehicles earn bonuses of 100, 250 and 500 points. In the full HUD, `NEXT x3 +100` previews the bonus for the third vehicle. Three ordinary cars earn 100 + 100 + 200 for a total of 400.
+The first scoring car starts the clock. Each vehicle scores only once per round, even after a combo ends. The countdown turns amber for the last ten seconds. At time up, the challenge turns off and a five-second results panel shows the round score, session best, scoring cars and longest chain. The menu leaves the round running and preserves any results time it covers. Cancelling a round or disabling the mod does not update your best.
 
-**60-second street bowling.** Enable the second menu option. If the mod is OFF, press `F2` to enable it. The first confirmed lift starts the countdown. The timer turns amber for the last ten seconds. Each distinct vehicle scores once per round for 100 base points, plus 50 for oncoming traffic and any chain bonuses. The round, chains and timed events pause when the script detects a stopped game clock, a faded screen or unavailable natives.
+When the script detects a stopped game clock, a fully faded screen or unavailable natives, the round, skills, events and vehicle cooldowns pause together. Disabling the mod cancels the challenge and active event while retaining session totals. In the driving report, `SCORE` shows session points, `CHAIN` your longest scoring chain and `BEST` your best round. A rolling empty car can count in both `MOVING` and `EMPTY`. The speed is your fastest approach associated with a confirmed lift.
 
-The results show your score, session best, scoring cars and longest chain. The settings menu leaves the round running but preserves any result display time it covers. Turning the mod off cancels the round and shows the session summary.
+### Random events
 
-**Random events.** Enable the fifth menu option. The triggering hit scores normally. Low Gravity boosts lift for 15 seconds, Power Bowl boosts forward push for 20 seconds and Side Sweep alternates sides for 10 seconds. Lucky Hit boosts only the next launch request within 15 seconds. Double Points doubles scoring for 15 seconds, including chain bonuses. Effects apply only to targets or scores.
+Turn on row 5 to let an eligible scoring lift trigger an event. The triggering lift scores normally. Another event can start on a scoring lift at least eight seconds after the previous event's scheduled end. Using Lucky Hit early does not shorten that wait.
+
+| Event | Duration | Effect |
+| --- | --- | --- |
+| LOW GRAVITY | 15 s | Lift ×1.60 |
+| POWER BOWL | 20 s | Push ×1.60 and side kick ×0.35 |
+| SIDE SWEEP | 10 s | Alternate sides with side kick ×1.35 |
+| LUCKY HIT | Once within 15 s | Multiply the next launch by 1.50. A later `CHECK` still consumes it. |
+| DOUBLE POINTS | 15 s | Double base points and chain bonuses on scoring launches sent while active. |
 
 ## Troubleshooting
 
-### Why is Traffic Plow ON but nothing flies?
+Search the current run of `vise.log` for `[TrafficPlow]`. Check loading, the switch, target selection and readback in that order. The script logs only the first few requests and selected skip reasons individually. Use the periodic summaries afterward. `ON` means the switch is enabled. Driving state and target position still matter.
 
-Drive forward at **7.2 km/h or more** toward an ordinary car directly in your path. Try another target if the first is airborne, attached, off to the side or the last vehicle you drove. Reversing or sitting still will not start a launch.
-
-Search `vise.log` for `[TrafficPlow]` and check the `ready` version. Some ordinary cars and drivers return the type pair `6/6`. The default filter allows this pair. Strict filtering skips it. If parked cars stay put, check the parked car setting as well.
-
-| HUD or log | What it means and what to do |
+| Symptom or log | What to check |
 | --- | --- |
-| No `ready` line | Check Luau is loaded, both filenames match and there is no `scripts/scripts/` nesting. `Cannot load` points to the core module path. |
-| `Core version mismatch` | The new entry stops if the core version or exports are incompatible. Close the game and use both scripts from the same build. |
-| `ready` but F2 does nothing | Try `\` with the game focused. Check `switch=` in the log. If the switch changes but no bar appears, check the VISE overlay and other UI mods. |
-| `geometry` / `trajectory` | The car is outside the predicted path. Try a straight approach on level ground. |
-| `SENT` / `sent` | A launch was requested. This does not prove that the target moved. |
-| `LIFT` / `verified` | A subsequent velocity sample showed upward movement above the detection threshold. It does not measure flight distance. |
-| `CHECK` / `no lift` | The next sample did not show enough lift. Retry in an open area. If it repeats, note the target vehicle, build and other physics mods. |
-| `ERROR` / `tick error` | Stop the test. Check the first error and the native profile for build 1.0.2.1. Include the error line in your report. |
+| Missing `ready` / `Cannot load` | Check the active runner, Luau, file extensions and directory tree, especially `scripts/lib/traffic_plow_core.luau`. |
+| `Core version mismatch` | The core version or its exports are incompatible. Close the game and install both files from a single download. |
+| `ready` but no key feedback | Focus the game, release modifier keys and try `F2` and `\`. If the log shows `switch=`, check the overlay, HUD position and other interface mods. |
+| `no player` / `on foot` / `not driver` | Wait for loading and take the driver's seat. A missing player handle is checked again after about 200 ms. |
+| `speed` / `airborne` / `own class` | Drive a grounded road car forward, normally at least 7.2 km/h. Avoid testing in reverse, at a standstill or on a motorcycle. |
+| `geometry` / `trajectory` | Approach from directly behind on level ground. Distant, off-axis and diverging targets can be skipped. |
+| `protected car` / `protected driver` / `unclassified` | Check the type pair. Default filtering accepts `6/6`, sometimes seen in ordinary traffic. Strict filtering skips it. Types 7 and higher are excluded. |
+| `parked disabled` / `unknown parked` / `invalid driver` | Check row 6. Empty cars of unknown type and invalid driver handles are still skipped. |
+| `last owned` / `attached/air` / `wheels/class` / `seat changed` | Try a different grounded, unattached road car that you did not just drive. Seats are rechecked before launch. |
+| `cooldown` | Each target has a 1.25-second cooldown in active game time. Toggling off and back on preserves the remaining time. |
+| `native unavailable` / `list unavailable` | The native interface or vehicle list reader is missing. The mod retries after about half a second. If persistent, check the VISE version, profile and Luau interfaces. |
+| `no candidate` / `list unreadable` / `list invalid` / `list changed` | The first can mean an empty road. The other three discard an unreliable list sample. If they recur in traffic, record your build and logs. |
+| `SENT` / `sent` | A launch was requested. Despawning, a vehicle switch or a native outage can prevent a readback. |
+| `LIFT` / `verified` | The observed upward speed exceeded both the threshold and the earlier upward speed. Flight distance is not measured. |
+| `CHECK` / `no lift` | Insufficient lift on readback. No points. Try Classic level 3 on an open, level road. Note the vehicle and other physics mods. |
+| `ERROR` / `tick error` / `native binding failed` | Stop testing. Save the first error and check the game build and native profile. |
 
-### Why do I still lose speed? Does this change handling.meta?
+**Can a collision still slow me down?** Yes. Only the target car receives `SET_ENTITY_VELOCITY`. The script leaves player velocity, mass, torque, grip and `handling.meta` untouched. Collisions and other driving mods can still affect your speed. Logs retain `recoil=0`.
 
-The script predicts a close pass and changes the **target’s** velocity. In Classic at level 3 without bonus multipliers, the forward kick uses 1.98 times closing speed, with a minimum kick and a speed cap. Lift and sideways throw are separate. The script leaves `handling.meta` untouched.
+## Performance
 
-Traffic Plow never calls `SET_ENTITY_VELOCITY` on the player’s car. Normal collision physics and other driving mods can still change your speed. The log retains `recoil=0` for compatibility.
+The mod copies up to the first 24 nearby handles, rotates through up to eight entries per scan, checks at most three in detail and selects at most one. Target model classification stays cached for one second. Wheel contact and seats are rechecked. Performance mode changes the scan interval while keeping the next physics callback available for readback.
 
-### Is Traffic Plow causing stutter or FPS drops?
+| Summary field | Meaning |
+| --- | --- |
+| `active` / `avg_ms` / `peak_ms` | Sample count, mean and peak duration of active physics callbacks in this reporting period. Overall frame time includes other work. The HUD's AVG / PEAK cover the session and show `--` without a timer. |
+| `over1ms` / `scan_scale` | Number of samples taking at least 1 ms / current scan interval multiplier. Every eight samples, an average above 1 ms gradually increases the interval up to 2×. Below 0.8 ms it gradually recovers. |
+| `sent` / `verified` | Requests and confirmed lifts during this period. A readback can land in the next period. |
 
-Compare the same route with `F2` off and on, at similar traffic density. In `vise.log`, `avg_ms`, `peak_ms` and `over1ms` describe active Traffic Plow physics callbacks. Overall frame time includes additional work. A `vise-luau` hitch can include other scripts. For a cleaner comparison, change only one mod at a time.
+Keep the car, route, traffic density and approach speed consistent. Select Classic and disable Frenzy and random events. Try each level off then on with the same FPS tool. Test moving cars and parked cars separately. There are no active physics samples while disabled. A `vise-luau` hitch can include other scripts. This is a blank worksheet for in-game testing.
 
-Each scan considers up to eight entries from the nearby list, checks up to three in detail and selects at most one. A vehicle has a 1.25-second cooldown. Model classification stays cached for one second. The script rechecks wheel contact and seats. If the native interface is unavailable, it waits at least half a second before trying again.
+| Level | Off, before → after km/h | On, before → after km/h | FPS off / on | avg_ms on | Stutter and visible lifts |
+| --- | --- | --- | --- | --- | --- |
+| 3 | | | | | |
+| 5 | | | | | |
+| 8 | | | | | |
+| 10 | | | | | |
 
-With timing available, the script checks the mean every eight active physics callbacks. Above 1 ms the scan interval grows in steps up to 2×. Below 0.8 ms it gradually recovers. Launch strength and next-tick readback stay unchanged. The log shows the interval multiplier (`scan_scale`) and reporting-period mean (`avg_ms`). The HUD shows the session mean and peak. Without a timer, it displays `--` and uses the normal scan interval.
+## Compatibility and uninstall
 
-### 0.5.1-alpha in-game comparison
+- **Victory Bogdy, VODKA and Vodka-RDNA** still need in-game verification for this preview. Bogdy can use the bracket keys for aim sensitivity. See the remapping example above.
+- **Driving Overhaul** can keep handling shifting, throttle, brakes, traction and camera controls. Compare starts, braking, shifts and HUD overlap with the same driving settings.
+- **Kerosene** is optional. VISE's Luau runtime is still required. See [feature discussion #552](https://github.com/ACDevkit/Kerosene/issues/552).
+- **Disable temporarily** with `F2` and check for `OFF`. **To uninstall**, close the game and remove only `scripts/traffic_plow.luau` and `scripts/lib/traffic_plow_core.luau`. Keep shared folders, VISE and other mods. To roll back, restore the complete script set from one version.
 
-Choose Classic and disable Frenzy and random events. Use the same player car, road, target type and approach speed in offline free roam. Match traffic density as closely as possible. Run each level with the mod off, then on. Use the same FPS counter throughout. Record `avg_ms` from the corresponding active log period. There are no active samples while disabled. Repeat for parked and moving cars.
+## Development and feedback
 
-| Level | Off, before → after (km/h) | On, before → after (km/h) | FPS off / on | avg_ms on | Stutter off / on | Visible launch off / on |
-| --- | --- | --- | --- | --- | --- | --- |
-| 3 | | | | | | |
-| 5 | | | | | | |
-| 8 | | | | | | |
-| 10 | | | | | | |
+[Report a bug](https://github.com/3150214587/gta6-traffic-plow/issues/new) with your script version, game build, runner, VISE version, other driving mods, level, style, speed, target type and steps to reproduce it. Include the `ready` line, first error and nearby summaries. Redact personal paths and account details. A short clip with the HUD visible helps distinguish a missed target from a weak launch.
 
-## Compatibility
+Install Python 3, `luau`, `luau-compile` and `luau-analyze`. Run the appropriate command from the repository root.
 
-- The **Victory Bogdy** clips show 0.3.1. In-game checks for 0.5.1-alpha are pending on Victory Bogdy, VODKA and Vodka-RDNA. This project targets offline free roam only.
-- **Kerosene** is optional. VISE’s Luau runtime is required even if you use another trainer. [Kerosene feature discussion #552](https://github.com/ACDevkit/Kerosene/issues/552).
-- **Driving Overhaul** keeps control of shifting, throttle, brakes, traction and camera settings. Traffic Plow only reads the player's car and leaves other mods' settings alone. Test shifts, launch control, braking and HUD overlap with the same driving settings and Traffic Plow off, then on.
-- **Bogdy** may also bind `[` / `]` to aim sensitivity. Set `lower` and `raise` to `0` under `options.keys` in the [entry script](scripts/traffic_plow.luau) to disable the brackets. Use `F3` for presets. Remap shortcuts using Windows virtual key codes. Menu combinations follow `backslash` and `preset`.
-- **Mission safety** depends on the nearby list and vehicle classification. The default filter accepts empty cars of types 1–6 and skips vehicles and drivers of types 7 and above. Even strict filtering can miss scripted vehicles. Turn the mod off before missions.
+```powershell
+luau tests/plow.luau
+python -X utf8 tests/check.py
+python -X utf8 tests/check.py --bin-dir "C:\Tools\Luau" --package-dir dist
+```
 
-## Uninstall
+The first command runs the simulations. The second runs the full checks. The third shows how to supply a custom tools directory and create an install ZIP. Replace the example path with your own. [The runner](tests/check.py) checks compilation, static analysis, entry loading, default execution, `--codegen`, `-O2` and documentation in a temporary staging directory. If Luau cannot resolve a Unicode temporary path, set `TMPDIR` to an ASCII-only directory for that command.
 
-Close the game and remove **only** `scripts/traffic_plow.luau` and `scripts/lib/traffic_plow_core.luau`. Leave shared directories, VISE and other mods in place. To disable temporarily, press `F2` until the HUD shows `OFF`.
+After all checks pass, the packaging option writes `dist/Traffic-Plow-0.5.2-alpha.zip` with just the two scripts and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
 
-## Feedback and development
+For in-game checks, try repeat lifts and two-second chain banking. Open settings during the last ten seconds of a round, wait 15 seconds and close settings to inspect the results. Also test pause and resume, driverless vehicles, the compact HUD, English fallback and the driving report.
 
-[Report a bug](https://github.com/3150214587/gta6-traffic-plow/issues/new) with your runner, game build, VISE version, level, vehicle, other driving mods and a few `[TrafficPlow]` lines. Redact local paths and account names. A short clip showing the HUD helps distinguish a missed target from a weak launch.
-
-Run `luau tests/plow.luau` from the repository root for a quick check. For the full suite, run `python -X utf8 tests/check.py` with Python 3. Add `--bin-dir "path to Luau tools"` if the tools are outside PATH. Add `--package-dir dist` after the checks to create a reproducible install ZIP containing only the two scripts and the MIT license. [The runner](tests/check.py) checks compilation, static analysis, entry loading, three execution modes and documentation using a temporary checkout of the scripts. If Windows cannot resolve modules in your temporary directory, set `TMPDIR` to an ASCII-only directory for this command.
-
-In game, verify repeat scoring, `CHECK`, two-second chain banking and 60-second rounds. Open settings in the last ten seconds, wait 15 seconds, then close settings and check the results. Test the compact HUD, English fallback and session summary when you turn the mod off.
-
-[Test cases](tests/plow.luau) · [Core logic](scripts/lib/traffic_plow_core.luau) · [MIT license](LICENSE).
-
-**Got a better double launch?** Share the clip and your level. A ⭐ **Star** helps other players find the project.
+[Simulation cases](tests/plow.luau) · [Core logic](scripts/lib/traffic_plow_core.luau) · [MIT license](LICENSE)
 
 Unofficial fan project. The MIT license covers the mod code. Gameplay footage is for demonstration only.
