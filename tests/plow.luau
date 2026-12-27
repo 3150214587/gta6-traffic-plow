@@ -150,7 +150,7 @@ local function run(s, expected)
         buffer.writestring(data,if s.tail then 40+23*16 else 72,handle(if s.self then 'ours' else 'target'))
         if s.blocked then
             buffer.writeu32(data,16,4)
-            for i=0,2 do buffer.writestring(data,40+i*16,handle('protected'..i)) end
+            for i=0,2 do buffer.writestring(data,40+i*16,handle('protected'..(if s.repeated then 0 else i))) end
             buffer.writestring(data,88,handle('target'))
         end
         if s.fleet then
@@ -316,6 +316,12 @@ run({player=true,frames=85,models=2},0)
 run({speed=10,other=0,y=24,frames=260,log='avg_ms=0.250',timing=true,noGap=true},0)
 run({dense=true,tail=true,moving=true,frames=13,budget=1,readback=true},1)
 run({blocked=true,frames=8,budget=1,readback=true},1)
+-- Three different protected cars consume the detail budget. Three copies of
+-- one protected handle must leave room for the eligible car in slot four.
+run({blocked=true,frames=1},0)
+run({blocked=true,repeated=true,frames=2,readback=true,hud={[1]='SENT',[2]='LIFT'}},1)
+run({blocked=true,repeated=true,frames=90,readback=true,session={total=2,points=100}},2)
+run({blocked=true,repeated=true,mission='target',frames=1,calls=30},0)
 run({dense=true,player=true,frames=60},0)
 local function expensive() return 1.5 end
 run({frames=800,dense=true,y=24,cost=function(f) return if f<=280 then 1.5 else 0.25 end,restoreCadence=true},0)
@@ -466,7 +472,20 @@ run({options={challenge=true},readback=true,frames=3605,despawn=2,rejectCjk='ret
 run({frames=3,enabled=false,keys={220,114,220},modifiers={'CTRL','SHIFT','CTRL'},
     hud={'MODE','ROCKET'},savedMode='rocket',session={mode='rocket'},calls=0},0)
 run({frames=4,speed=0,keys={220,114,114,220},modifiers={[1]='CTRL',[3]='SHIFT',[4]='CTRL'},
-    hud={[2]='BOWLING'},session={challenge=true}},0)
+    hud={[2]='BOWLING',[3]='BOWLING  READY',[4]='BOWLING  READY'},session={challenge=true}},0)
+-- Menu and road share the same clock, color threshold and current score.
+run({frames=3603,keys={[3]=220},modifiers={[3]='CTRL'},options={challenge=true},
+    readback=true,despawn=2,countdown={[3001]='normal',[3002]='amber',[3601]='amber'},
+    hud={[3]='SCORE 100',[3001]='11s BOWLING',[3002]='10s BOWLING',[3601]='1s BOWLING',
+        [3602]='FINISHED',[3603]='100 PTS'},session={best=100,challenge=false}},1)
+run({frames=15,keys={[3]=220},modifiers={[3]='CTRL'},options={challenge=true,compact=true},
+    readback=true,fleet={0,0,0},hud={[3]='SCORE 100',[15]='SCORE 400'},session={unique=3}},3)
+run({frames=4,keys={220,114,114,114},modifiers={[1]='CTRL',[3]='SHIFT',[4]='SHIFT'},
+    speed=0,inspect={[4]=function(text,s) assert(not s.challenge and not text:find('READY',1,true)) end}},0)
+run({frames=4,keys={220,114,114},modifiers={[1]='CTRL',[3]='SHIFT'},
+    enabled=false,rejectCjk='returnFalse',hud={[3]='ENABLE MOD TO START'},calls=0},0)
+run({frames=5,keys={220,114,114,220,220},modifiers={'CTRL','SHIFT','SHIFT','CTRL','CTRL'},
+    speed=0,rejectCjk=true,hud={[2]='ROCKET',[3]='BOWLING',[5]='BOWLING'},savedMode='bowling'},0)
 run({frames=3,speed=0,keys={220,113},modifiers={'CTRL'},hud={[2]='OFF'},session={chain=0}},0)
 
 -- Rewards, timers and presentation must not add vehicle queries or change the launch.
@@ -503,7 +522,7 @@ run({frames=3603,readback=true,despawn=2,options={challenge=true},inspect={
 -- The menu may cover the end of a round for longer than the entire result duration.
 run({frames=4330,readback=true,despawn=2,options={challenge=true},
     keys={[3590]=220,[4020]=220},modifiers={[3590]='CTRL',[4020]='CTRL'},
-    hud={[3603]='MODE',[4020]='RESULTS',[4310]='BEST 100'},
+    hud={[3603]='MODE',[4019]='FINISHED',[4020]='RESULTS',[4310]='BEST 100'},
     inspect={[4330]=function(text) assert(not text:find('RESULTS',1,true)) end}},1)
 run({frames=170,enabled=false,keys={220,114,114,220},modifiers={[1]='CTRL',[3]='SHIFT',[4]='CTRL'},
     hud={[170]='ENABLE MOD TO START'},absent={'BOWLING  READY'},calls=0,checks=0},0)

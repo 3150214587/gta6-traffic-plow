@@ -1,5 +1,5 @@
 -- Traffic Plow: clear occupied and parked road vehicles without global physics changes.
-local Plow = {VERSION='0.5.2-alpha'}
+local Plow = {VERSION='0.5.3-alpha'}
 local abs, min, max, sqrt = math.abs, math.min, math.max, math.sqrt
 local MAX_LEVEL, DEFAULT_LEVEL = 10, 3
 local TARGETS_PER_SCAN, MAX_INTERCEPT_CHECKS = 8, 3
@@ -258,6 +258,7 @@ end
 -- The driver keeps control while the settings card or a result is visible.
 local function makeHud(ui, s)
     local lines, menuLines, ribbon, resultLines = {}, {}, {}, {}
+    local menuNames, menuEnglish = {}, nil
     local english, timingAt, lastSecond, eventSecond = false, 0, -1, -1
     local function label(pair)
         return if english then pair[2] else pair[1]..' / '..pair[2]
@@ -266,6 +267,24 @@ local function makeHud(ui, s)
         return if english then en else zh..' / '..en
     end
     local function rebuild(now, level, status, preset, feedback, hits, lifts, combo, best)
+        lastSecond,eventSecond=-1,-1
+        if s.menu>0 then
+            -- Labels only change on a language fallback. Read the current values
+            -- directly so a key press or the end of a round shows up immediately.
+            if menuEnglish~=english then
+                for i,row in ipairs(MENU) do menuLines[i]=both(row[2],row[3]) end
+                for key,pair in pairs(NAMES) do menuNames[key]=label(pair) end
+                menuLines.footer=if s.customKeys then both('已自定义按键','CUSTOM KEYS')
+                    elseif english then 'F3 NEXT     SHIFT+F3 CHANGE     CTRL+\\ CLOSE'
+                    else 'F3 下一项    SHIFT+F3 更改    CTRL+\\ 关闭'
+                menuEnglish=english
+            end
+            menuLines[0]=string.format('%s   %s    %02d / %02d',both('开路先锋','TRAFFIC PLOW'),status,s.menu,#MENU)
+            if s.resultsUntil>now then
+                menuLines.finished=string.format('%s    %d PTS',both('本局结束','FINISHED'),s.score)
+            end
+            return
+        end
         local zh=if status=='ON' then '开启' elseif status=='OFF' then '关闭' else '错误'
         lines[1]=both('开路先锋','TRAFFIC PLOW')..'   '..both(zh,status)..'    '..feedback
         lines[2]=string.format('%s %d/10   %s   %s',both('档位','LEVEL'),level,both(preset.zh,preset.en),NAMES[s.mode][2])
@@ -298,17 +317,6 @@ local function makeHud(ui, s)
             resultLines[2]=string.format('%s %d     %s %d',both('积分','SCORE'),s.score,both('最佳','BEST'),s.best)
             resultLines[3]=string.format('%s %d     %s x%d',both('车辆','CARS'),s.unique,both('最长连锁','CHAIN'),s.roundBest)
         end
-        if s.menu>0 then
-            menuLines[0]=string.format('%s   %s    %02d / %02d',both('开路先锋','TRAFFIC PLOW'),status,s.menu,#MENU)
-            for i, row in ipairs(MENU) do
-                menuLines[i]=both(row[2],row[3])
-                menuLines[i+#MENU]=label(NAMES[s[row[1]]])
-            end
-            menuLines[2*#MENU+1]=if s.customKeys then both('已自定义按键','CUSTOM KEYS')
-                elseif english then 'F3 NEXT     SHIFT+F3 CHANGE     CTRL+\\ CLOSE'
-                else 'F3 下一项    SHIFT+F3 更改    CTRL+\\ 关闭'
-        end
-        lastSecond,eventSecond=-1,-1
     end
     local function draw(x,y,value,r,g,b,alpha)
         local ok,accepted=pcall(ui.draw_text,x,y,value,r,g,b,alpha or 1)
@@ -323,6 +331,17 @@ local function makeHud(ui, s)
         rect(x,y,w,h,0.035,0.061,0.105,0.90*a,6)
         rect(x,y+4,3,h-8,0.27,0.94,0.79,a,1)
     end
+    local function drawChallenge(x,y,now,status)
+        local seconds=if status~='ON' then -2 elseif s.deadline then clamp(math.ceil(s.deadline-now-0.000001),1,60) else 0
+        if seconds~=lastSecond then
+            ribbon[5]=if seconds<0 then both('请先开启模组','ENABLE MOD TO START')
+                elseif seconds==0 then both('首次抬升开始','60s BOWLING  READY')
+                else string.format('%ds BOWLING    %s %d    %s %d',seconds,both('分数','SCORE'),s.score,both('车辆','CARS'),s.unique)
+            lastSecond=seconds
+        end
+        if seconds>0 and seconds<=10 then return draw(x,y,ribbon[5],1,0.77,0.25) end
+        return draw(x,y,ribbon[5],0.37,1,0.87)
+    end
     local function paint(now,w,h,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
         local width=min(516,w-16)
         local x=if s.position=='left' then 8 elseif s.position=='right' then w-width-8 else (w-width)*0.5
@@ -332,16 +351,23 @@ local function makeHud(ui, s)
             s.redraw=false
         end
         if s.menu>0 then
-            local pitch=clamp(math.floor((h-y-66)/#MENU),17,24)
-            panel(x,y,width,58+#MENU*pitch,1)
+            local extra=if s.challenge or s.resultsUntil>now then 24 else 0
+            local pitch=clamp(math.floor((h-y-66-extra)/#MENU),17,24)
+            panel(x,y,width,58+#MENU*pitch+extra,1)
             if not draw(x+14,y+5,menuLines[0],1,0.77,0.24) then return end
-            for i=1,#MENU do
+            for i,row in ipairs(MENU) do
                 local py=y+30+(i-1)*pitch
                 if s.menu==i then rect(x+8,py-1,width-16,pitch-1,0.1,0.32,0.38,0.94,3) end
                 if not draw(x+15,py,menuLines[i],0.96,0.97,1) then return end
-                if not draw(x+width*0.59,py,menuLines[i+#MENU],0.40,1,0.84) then return end
+                if not draw(x+width*0.59,py,menuNames[s[row[1]]],0.40,1,0.84) then return end
             end
-            draw(x+14,y+31+#MENU*pitch,menuLines[2*#MENU+1],1,0.79,0.36)
+            local footer=y+31+#MENU*pitch
+            if s.challenge then
+                if not drawChallenge(x+14,footer,now,status) then return end
+            elseif s.resultsUntil>now then
+                if not draw(x+14,footer,menuLines.finished,0.37,1,0.87) then return end
+            end
+            draw(x+14,footer+extra,menuLines.footer,1,0.79,0.36)
             return
         end
         if s.resultsUntil>now then
@@ -381,18 +407,8 @@ local function makeHud(ui, s)
             y+=32
         end
         if s.challenge then
-            local seconds=if status~='ON' then -2 elseif s.deadline then clamp(math.ceil(s.deadline-now-0.000001),1,60) else 0
-            if seconds~=lastSecond then
-                ribbon[5]=if seconds<0 then both('请先开启模组','ENABLE MOD TO START')
-                    elseif seconds==0 then both('首次抬升开始','60s BOWLING  READY')
-                    else string.format('%ds BOWLING    %s %d    %s %d',seconds,both('分数','SCORE'),s.score,both('车辆','CARS'),s.unique)
-                lastSecond=seconds
-            end
             panel(x,y,width,28,1)
-            local finalSeconds=seconds>0 and seconds<=10
-            if finalSeconds then
-                if not draw(x+14,y+4,ribbon[5],1,0.77,0.25) then return end
-            elseif not draw(x+14,y+4,ribbon[5],0.37,1,0.87) then return end
+            if not drawChallenge(x+14,y+4,now,status) then return end
             y+=33
         end
         if s.event then
@@ -688,6 +704,7 @@ function bindPhysics(api, schedule, s, advanceGameplay)
     local previous, timer, sampleAt = nil,nil,0
     local sample = {}
     local scanAt, cursor, probes = 0,0,0
+    local checked = {}
     -- Cache a copy of the list, never its managed address. Recheck live handles
     -- and seats before acting. Only defer distant cars, never near impacts.
     local list,count,refreshAt=nil,0,0
@@ -864,13 +881,17 @@ function bindPhysics(api, schedule, s, advanceGameplay)
         cursor=(start+min(TARGETS_PER_SCAN,n))%n
         local lastMine=nil
         local detail=0
+        -- A repeated list entry must not spend a second detail slot. Forget
+        -- these handles on every scan, even when reusing the same list.
+        table.clear(checked)
         for j=0,min(TARGETS_PER_SCAN,n)-1 do
             local i=(start+j)%n
             -- A short list may wrap back to the same protected cars every scan.
             -- Resume at the first unchecked slot when the detail budget runs out.
             if detail>=MAX_INTERCEPT_CHECKS then cursor=i;break end
             local target=buffer.readstring(data,40+i*16,16)
-            if target==car then continue end
+            if target==car or checked[target] then continue end
+            checked[target]=true
             if (cooldown[target] or 0)>cnow then reason='cooldown';continue end
             if not exists(target) then continue end
             local tx,ty,tz=position(target)

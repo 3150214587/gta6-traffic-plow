@@ -8,10 +8,10 @@ Part a queue of cars at an intersection or see how many different vehicles you c
 
 | Version | What to download |
 | --- | --- |
-| **0.5.2-alpha source preview** | Use the [entry script](scripts/traffic_plow.luau) and [core module](scripts/lib/traffic_plow_core.luau) together. This guide covers that pair. Simulation checks have passed. In-game verification is pending. |
+| **0.5.3-alpha source preview** | Use the [entry script](scripts/traffic_plow.luau) and [core module](scripts/lib/traffic_plow_core.luau) together. This guide covers that pair. Simulation checks have passed. In-game verification is pending. |
 | **0.3.1-alpha archive** | [Older install ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17-second gameplay video](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4). This build predates the settings menu and challenges described below. |
 
-In 0.5.2 a car keeps its remaining cooldown through a native outage or a switch off and back on. If the vehicle list reader is missing, the mod checks again every half second and still attempts to verify a launch already in flight.
+Version 0.5.3 shows challenge progress inside the settings menu. If the nearby list repeats a vehicle, the mod checks it once per scan, leaving room to inspect other cars.
 
 [Installation](#installation) · [First drive](#first-drive) · [Controls](#controls) · [Launch styles](#launch-styles) · [Scoring and challenges](#scoring-and-challenges) · [Troubleshooting](#troubleshooting) · [Performance](#performance) · [Compatibility and uninstall](#compatibility-and-uninstall) · [Development and feedback](#development-and-feedback)
 
@@ -30,7 +30,7 @@ The target setup is GTA VI build **1.0.2.1** with [VISE](https://github.com/leti
 1. Close the game. Find `vise.ini` in the runner you actually launch. If upgrading, back up the existing Traffic Plow files outside the scripts folder and note any remapped keys.
 2. Select **Code → Download ZIP** on GitHub. Extract it and open `gta6-traffic-plow-main`. Copy only the two files in the tree below, merging them into the existing `scripts` folder. Keep the other mods in place. You can also open each script linked above and select **Download raw file**.
 3. Check for an extra `.txt` or `.html` extension or a nested `scripts/scripts` directory. The entry's `version` must match `Plow.VERSION` in the core. If using an install ZIP built by this repository's test runner, start at the `scripts` folder inside it.
-4. Launch the game. Look for `[TrafficPlow] 0.5.2-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
+4. Launch the game. Look for `[TrafficPlow] 0.5.3-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
 
 ```text
 Runner folder/
@@ -44,7 +44,7 @@ Runner folder/
 With fresh settings, expect a line like this.
 
 ```text
-[TrafficPlow] 0.5.2-alpha ready; enabled=true level=3 preset=paper mode=classic
+[TrafficPlow] 0.5.3-alpha ready; enabled=true level=3 preset=paper mode=classic
 ```
 
 ## First drive
@@ -163,7 +163,11 @@ With less than two seconds between scoring lifts, three different ordinary cars 
 
 ### 60-second street bowling
 
-The first scoring car starts the clock. Each vehicle scores only once per round, even after a combo ends. The countdown turns amber for the last ten seconds. At time up, the challenge turns off and a five-second results panel shows the round score, session best, scoring cars and longest chain. The menu leaves the round running and preserves any results time it covers. Cancelling a round or disabling the mod does not update your best.
+The first scoring car starts the clock. Each vehicle scores only once per round, even after a combo ends. The countdown turns amber for the last ten seconds. Opening settings leaves the clock running. The bottom of the menu shows the ready state, then the time left, score and car count. Cancelling a round or disabling the mod does not update your best.
+
+The challenge turns off when time runs out. If the menu is open, it shows `FINISHED` with your score. Close it to see the full results, including your score, session best, scoring cars and longest chain. The results stay visible for five seconds, excluding time covered by the menu.
+
+![Simulated HUD showing a three-car chain worth 400 points, ten seconds left in the menu and a final best chain of three.](docs/challenge.png)
 
 When the script detects a stopped game clock, a fully faded screen or unavailable natives, the round, skills, events and vehicle cooldowns pause together. Disabling the mod cancels the challenge and active event while retaining session totals. In the driving report, `SCORE` shows session points, `CHAIN` your longest scoring chain and `BEST` your best round. A rolling empty car can count in both `MOVING` and `EMPTY`. The speed is your fastest approach associated with a confirmed lift.
 
@@ -206,7 +210,7 @@ Search the current run of `vise.log` for `[TrafficPlow]`. Check loading, the swi
 
 ## Performance
 
-The mod copies up to the first 24 nearby handles, rotates through up to eight entries per scan, checks at most three in detail and selects at most one. Target model classification stays cached for one second. Wheel contact and seats are rechecked. Performance mode changes the scan interval while keeping the next physics callback available for readback.
+The mod copies up to the first 24 nearby handles, rotates through up to eight entries per scan, checks at most three cars in detail and selects at most one. Each scan skips duplicate handles and starts fresh on the next pass. Target model classification stays cached for one second. Wheel contact and seats are rechecked. Performance mode changes the scan interval while keeping the next physics callback available for readback.
 
 | Summary field | Meaning |
 | --- | --- |
@@ -244,9 +248,9 @@ python -X utf8 tests/check.py --bin-dir "C:\Tools\Luau" --package-dir dist
 
 The first command runs the simulations. The second runs the full checks. The third shows how to supply a custom tools directory and create an install ZIP. Replace the example path with your own. [The runner](tests/check.py) checks compilation, static analysis, entry loading, default execution, `--codegen`, `-O2` and documentation in a temporary staging directory. If Luau cannot resolve a Unicode temporary path, set `TMPDIR` to an ASCII-only directory for that command.
 
-After all checks pass, the packaging option writes `dist/Traffic-Plow-0.5.2-alpha.zip` with just the two scripts and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
+After all checks pass, the packaging option writes `dist/Traffic-Plow-0.5.3-alpha.zip` with just the two scripts and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
 
-For in-game checks, try repeat lifts and two-second chain banking. Open settings during the last ten seconds of a round, wait 15 seconds and close settings to inspect the results. Also test pause and resume, driverless vehicles, the compact HUD, English fallback and the driving report.
+For in-game checks, try repeat lifts and two-second chain banking. Open settings during the last ten seconds to check the amber countdown and score. Wait for `FINISHED`, then close settings to check that the full results remain visible for five seconds. Also test pause and resume, driverless vehicles, the compact HUD, English fallback and the driving report.
 
 [Simulation cases](tests/plow.luau) · [Core logic](scripts/lib/traffic_plow_core.luau) · [MIT license](LICENSE)
 
