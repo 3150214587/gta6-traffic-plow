@@ -25,6 +25,7 @@ assert(not plow.impulse(11,25,4,0,0,-10,0,1))
 assert(not plow.impulse(1.5,25,4,0,0,-10,0,1))
 local tests = 0
 local preferences = {
+    drive=true,brake=true,career_v1=true,
     level=true,enabled=true,presetIndex=true,mode=true,parked=true,compact=true,
     performance=true,strict=true,position=true,rewards=true,events=true,frenzy=true,
 }
@@ -35,7 +36,7 @@ local function run(s, expected)
     local checks, models, rejected, started, elapsed = 0,0,0,false,0
     local candidates, details, writes = 0,0,0
     local countdownColor
-    local storage = {level=s.level,enabled=s.enabled,presetIndex=s.presetIndex}
+    local storage = s.storage or {level=s.level,enabled=s.enabled,presetIndex=s.presetIndex}
     local function isDown(k)
         local modifier=if s.modifiers then s.modifiers[frame] else s.modifier
         return k==modifier or (s.gas and k=='W') or (s.brake and k=='S')
@@ -95,6 +96,7 @@ local function run(s, expected)
             local origin = if s.moving then (s.speed or 25)*frame/60 else 0
             if h == 'ours' then return 0,origin,0 end
             candidates+=1
+            if s.track then return s.track(frame,h,origin,velocity) end
             if s.fleet then
                 local offset=s.fleet[tonumber(h:match('^target(%d+)$'))]
                 return offset,origin+(s.y or 4.5),0
@@ -132,7 +134,12 @@ local function run(s, expected)
             local mode = storage.mode or (s.options and s.options.mode) or 'classic'
             local boosted = s.options and (s.options.frenzy or s.options.events)
             local legacy = mode=='classic' and level<=5 and not boosted
-            assert(sig=='h,v3->' and c>0 and c <= (if legacy then 42 else 80))
+            local drive=storage.drive or (s.options and s.options.drive) or 'arcade'
+            assert(drive~='pass' and sig=='h,v3->', 'PASS must never change velocity')
+            if drive=='arcade' then assert(c>0 and c <= (if legacy then 42 else 80))
+            else
+                assert(b==(s.other or 12) and c==(s.rise or 0) and math.abs(a)<=8,'assist changed forward/lift')
+            end
             assert(a*a+b*b<=cap*cap+0.001)
             table.insert(velocity,{a,b,c,frame,h}); return
         end
@@ -165,8 +172,10 @@ local function run(s, expected)
     local session=plow.start({time=if s.noTimer then nil else {clock=clock},memory=if s.noMemory then nil else memory,native={available=available,
         handle_valid=function(h) return #h==16 and h~=handle('') and h~=handle('stale') end,call=call},
         storage={get=function(k) return storage[k] end,set=function(k,v)
+            if k=='career_v1' and s.storageError then return false end
             assert(preferences[k] and type(v)~='table', 'unexpected persisted setting '..k)
             storage[k]=v
+            return true
         end},
         input={just_pressed=function(k) return key==k end,is_down=isDown},on_tick=function(f) tick=f end,
         ui={on_hud=function(f) hud=f end,viewport_size=function() return 1920,1080 end,
@@ -356,15 +365,15 @@ run({pop=8},0);run({pop=0},0);run({corrupt=true},0);run({paused=true,delay=true}
 run({highList=true,frames=5},0)
 run({after=19,vx=2,vz=-1,gas=true},1)
 run({after=19,vx=2,vz=-1,gas=true,delay=true,frames=6},1)
-run({after=19,gas=true,brake=true},1);run({after=19,gas=true,dt=0.2},1)
+run({after=19,gas=true,brake=true},0);run({after=19,gas=true,dt=0.2},1)
 for _,k in ipairs({'A','D'}) do run({after=19,gas=true,modifier=k},1) end
-run({after=19,gas=true,modifier='SPACE'},1)
+run({after=19,gas=true,modifier='SPACE'},0)
 run({after=19},1);run({after=28,gas=true},1);run({after=19,gas=true,mission='target'},0)
 run({left=4.1,y=7.3,other=0,cross=-25,level=5},1)
 run({left=4.1,y=7.3,other=0,cross=25,level=5},0)
 run({after=5,gas=true},1)
 run({after=0,gas=true},1)
-run({after=5,gas=true,brake=true},1)
+run({after=5,gas=true,brake=true},0)
 run({pop=6,driverPop=5},1)
 run({pop=0,driverPop=5},1)
 run({pop=7,driverPop=5},0)
@@ -395,7 +404,7 @@ run({pop=6,driverPop=6,bump=true},1)
 run({pop=6,approach=true,frames=6,budget=1},1)
 run({pop=6,approach=true,frames=6,budget=1,despawn=1},0)
 run({pop=6,empty=true,other=0,speed=41.4,after=19.72,gas=true},1)
-run({pop=6,empty=true,other=0,speed=41.4,after=19.72,gas=true,brake=true},1)
+run({pop=6,empty=true,other=0,speed=41.4,after=19.72,gas=true,brake=true},0)
 run({pop=6,driverPop=6,y=10,other=-15,speed=40,level=3,readback=true},1)
 run({pop=6,driverPop=6,left=4.1,y=7.3,other=0,cross=-25},1)
 run({pop=6,driverPop=6,left=4.1,y=7.3,other=0,cross=25},0)
@@ -614,4 +623,71 @@ run({frames=90,options={events=true,challenge=true},inspect={
     [90]=function(_,s) assert(not s.event and not s.deadline and s.score==0) end}},2)
 local boost=plow.impulse(3,25,4.2,0,0,-25,0,1)
 assert(boost>=49 and boost<=50)
+-- Keyboard simulation, real mode transitions, and strict target-only velocity writes.
+local smart={drive='smart'}
+local horn={drive='horn'}
+local pass={drive='pass'}
+local function cleared(frame)
+    return if frame>3 then 3 else 0.5,4.5,0
+end
+run({options=smart,speed=5,other=5},0)
+run({options=smart,speed=5,other=6},0)
+run({options=smart,speed=25,other=10,y=19},0)
+run({options=smart,speed=40,other=10,y=25},1)
+run({options=smart,other=0,brake=true},0)
+run({options={drive='smart',brake=false},other=0,brake=true},1)
+run({options=smart,frames=20,track=cleared,hud={[8]='CLEAR'},
+    inspect={[20]=function(_,s) assert(s.career.clears==1 and s.career.lifts==0 and s.points==0) end}},1)
+run({options=smart,frames=62,other=0,absent={'CLEAR  ','LIFT'},session={total=0}},1)
+run({options=smart,fleet={0.8,3.7}},0)
+run({options=smart,fleet={0,-3.5,3.5}},0)
+run({options=smart,empty=true,other=0,level=10,rise=0.2,wakes=1},1)
+run({options=horn,speed=0,other=0,frames=60},0)
+run({options=horn,speed=0,other=0,keys={78},frames=60,track=cleared,label='BEEP',
+    inspect={[30]=function(_,s) assert(s.career.honks==1 and s.career.clears==1) end}},1)
+run({options=horn,speed=0,other=0,keys={78},frames=40,brake=true},0)
+run({options=horn,speed=0,other=0,keys={78},frames=30,modifier='SPACE'},0)
+run({options=horn,speed=-4,other=0,keys={78}},0)
+run({options=horn,speed=0,other=0,keys={78},frames=32,fleet={-1.2,1.2}},1)
+run({options=horn,speed=0,other=0,keys={78,[5]=78},frames=32,fleet={-1.2,1.2}},2)
+run({options={drive='horn',keys={horn=72}},speed=0,other=0,keys={78,72},frames=4},1)
+run({options=horn,speed=0,other=0,keys={78},frames=16,mission='target'},0)
+run({options=horn,speed=0,other=0,keys={78},frames=16,passenger=true},0)
+run({options=smart,frames=12,keys={[2]=113},track=cleared,absent={'BEEP'},session={total=0}},1)
+local function overtaking(frame)
+    return 2.8,3-(frame-1)*0.5,0
+end
+local profile={}
+run({options=pass,storage=profile,speed=40,other=10,frames=35,track=overtaking,
+    label='100 PTS',session={passChain=1,passScore=100,points=0}},0)
+run({options=pass,storage=profile,speed=0,inspect={[1]=function(_,s)
+    assert(s.career.passes==1 and s.career.run==100 and s.career.points==100 and s.passChain==0)
+end}},0)
+for _,case in ipairs({{speed=19},{empty=true},{other=-3},{mission='target'},{player=true},
+    {passenger=true},{lastMine=true},{other=39},{other=0},{attached=true},{air='target'}}) do
+    case.speed,case.other=case.speed or 40,case.other or 10
+    case.options,case.frames,case.track,case.session=pass,35,overtaking,{passScore=0}
+    run(case,0)
+end
+run({options=pass,speed=40,other=10,track=function(f) return 0.3,3-(f-1)*0.5,0 end,
+    frames=30,session={passScore=0}},0)
+run({options=pass,speed=40,other=10,track=function(f) return if f<=6 then 2.8 else -2.8,3-(f-1)*0.5,0 end,
+    frames=30,session={passScore=0}},0)
+run({options=pass,speed=40,other=10,track=overtaking,frames=265,hud={[265]='PASS   0 PTS'}},0)
+local progress={}
+run({storage=progress,frames=3605,despawn=2,readback=true,options={challenge=true}},1)
+run({storage=progress,enabled=false,keys={220,114,114,114,114,114},frames=6,
+    modifiers={'CTRL','CTRL','CTRL','CTRL','CTRL','CTRL'},speed=0,
+    hud={[1]='ARCADE',[2]='DRIVING',[3]='HUD',[4]='CAREER',[5]='BADGES',[6]='ARCADE'},
+    inspect={[4]=function(_,s) assert(s.best==100 and s.career.points==100 and s.career.lifts==1 and s.career.chain==1) end}},0)
+run({storage={career_v1='oops,-10,3.5'},speed=0,inspect={[1]=function(_,s)
+    assert(s.career.lifts==0 and s.career.best==0 and s.career.points==0) end}},0)
+run({storageError=true,readback=true,frames=4,keys={[3]=220},modifiers={[3]='CTRL'},label='SAVE ERROR'},1)
+run({storage={career_v1='0,99,0,0,0,0,0,0'},readback=true,frames=3,
+    inspect={[2]=function(_,s) assert(s.badges[1] and s.career.lifts==100) end}},1)
+run({options={challenge=true,events=true},readback=true,frames=5,keys={[3]=220,[4]=114,[5]=114},
+    modifiers={[3]='CTRL',[4]='CTRL',[5]='SHIFT'},session={drive='smart',challenge=false,best=0},
+    inspect={[5]=function(_,s) assert(not s.event and not s.deadline) end}},1)
+run({options=pass,keys={220,114,114},modifiers={[1]='CTRL',[3]='SHIFT'},frames=3,
+    speed=0,session={drive='arcade',challenge=true}},0)
 print('PASS: launch modes, driving protections, bilingual rewards, challenges and '..tests..' simulated tick/HUD cases')

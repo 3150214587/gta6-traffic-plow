@@ -8,10 +8,10 @@ Part a queue of cars at an intersection or see how many different vehicles you c
 
 | Version | What to download |
 | --- | --- |
-| **0.5.3-alpha source preview** | Use the [entry script](scripts/traffic_plow.luau) and [core module](scripts/lib/traffic_plow_core.luau) together. This guide covers that pair. Simulation checks have passed. In-game verification is pending. |
+| **0.6.0-alpha source preview** | Use the [entry script](scripts/traffic_plow.luau) and [core module](scripts/lib/traffic_plow_core.luau) together. This guide covers that pair. Simulation checks have passed. In-game verification is pending. |
 | **0.3.1-alpha archive** | [Older install ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17-second gameplay video](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4). This build predates the settings menu and challenges described below. |
 
-Version 0.5.3 shows challenge progress inside the settings menu. If the nearby list repeats a vehicle, the mod checks it once per scan, leaving room to inspect other cars.
+**0.6.0 quick start.** Open settings with `Ctrl + \`, press `Ctrl + F3` once for Driving, then press `Shift + F3` on the first row to cycle drive modes. Arcade is the default. Simulation tested, pending in-game validation.
 
 [Installation](#installation) · [First drive](#first-drive) · [Controls](#controls) · [Launch styles](#launch-styles) · [Scoring and challenges](#scoring-and-challenges) · [Troubleshooting](#troubleshooting) · [Performance](#performance) · [Compatibility and uninstall](#compatibility-and-uninstall) · [Development and feedback](#development-and-feedback)
 
@@ -30,7 +30,7 @@ The target setup is GTA VI build **1.0.2.1** with [VISE](https://github.com/leti
 1. Close the game. Find `vise.ini` in the runner you actually launch. If upgrading, back up the existing Traffic Plow files outside the scripts folder and note any remapped keys.
 2. Select **Code → Download ZIP** on GitHub. Extract it and open `gta6-traffic-plow-main`. Copy only the two files in the tree below, merging them into the existing `scripts` folder. Keep the other mods in place. You can also open each script linked above and select **Download raw file**.
 3. Check for an extra `.txt` or `.html` extension or a nested `scripts/scripts` directory. The entry's `version` must match `Plow.VERSION` in the core. If using an install ZIP built by this repository's test runner, start at the `scripts` folder inside it.
-4. Launch the game. Look for `[TrafficPlow] 0.5.3-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
+4. Launch the game. Look for `[TrafficPlow] 0.6.0-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
 
 ```text
 Runner folder/
@@ -44,7 +44,7 @@ Runner folder/
 With fresh settings, expect a line like this.
 
 ```text
-[TrafficPlow] 0.5.3-alpha ready; enabled=true level=3 preset=paper mode=classic
+[TrafficPlow] 0.6.0-alpha ready; enabled=true level=3 preset=paper mode=classic
 ```
 
 ## First drive
@@ -65,25 +65,36 @@ To match the **level 5** setting in the clips, press `]` twice from level 3. Kee
 | `[` / `]` | Decrease or increase strength outside the menu. Level 0 disables the mod. Levels 1–10 enable it. |
 | `F3` | Outside settings, cycle Paper 3 → Bulldozer 6 → Mayhem 10. After a manual adjustment the next preset is Paper. |
 | `Ctrl + \` | Open or close settings. The menu always opens on row 1. Driving and challenge time continue. |
-| `F3` in settings | Advance one row, wrapping from 10 to 1. |
+| `F3` / `Ctrl + F3` in settings | Next row on this page / next page. Both wrap around. |
 | `Shift + F3` in settings | Change the selected option. Release Shift before pressing F3 to move again. |
-
+ Starting Bowling selects Arcade. Changing drive mode cancels the round, events and streak.
 **Start a timed round.** Stop somewhere safe. Press `Ctrl + \`, tap `F3` once to reach row 2, press `Shift + F3` to set it to `ON` and close with `Ctrl + \`. If you see `ENABLE MOD TO START`, press `F2`. When `60s BOWLING READY` appears, drive toward your first target. The first scoring lift starts the countdown.
 
-| Row | Setting | Default and behavior |
+| Page and row | Setting | Default and behavior |
 | --- | --- | --- |
-| 1 | MODE | Classic. Change style without changing strength. |
-| 2 | 60s BOWLING | Off. Start with any launch style. Switch again to cancel the round. |
-| 3 | REWARDS | On. Turning it off hides the skill ribbon while scoring continues. |
-| 4 | FRENZY | Off. Scoring chains strengthen subsequent launches up to the speed caps. |
-| 5 | EVENTS | Off. Scoring lifts can trigger timed events. Switching off ends the current effect. |
-| 6 | PARKED | On. Turning it off skips every driverless vehicle, including cars still rolling. |
-| 7 | STRICT | Off. When enabled, both the car and its driver, if present, must be types 1–5. Row 6 still applies. |
-| 8 | COMPACT | Off. Shortens driving notices and hides chain details and the next bonus on the ribbon. |
-| 9 | POSITION | Top center. Move the panel to the upper left or right to clear other gauges. |
-| 10 | PERFORMANCE | Off. When on, the scan interval is at least 1.5 times the normal interval. Try it in dense traffic. |
+| 1.1 | MODE | Classic. Change style without changing strength. |
+| 1.2 | 60s BOWLING | Off. Start with any launch style. Switch again to cancel the round. |
+| 1.3 | REWARDS | On. Turning it off hides the skill ribbon while scoring continues. |
+| 1.4 | FRENZY | Off. Scoring chains strengthen subsequent launches up to the speed caps. |
+| 1.5 | EVENTS | Off. Scoring lifts can trigger timed events. Switching off ends the current effect. |
+| 2.1 | DRIVE | Arcade → Smart → Horn → Pass. |
+| 2.2 | BRAKE | On. Holding S or Space suppresses new pushes, including horn requests. |
+| 2.3 | PARKED | On. Turning it off skips every driverless vehicle, including cars still rolling. |
+| 2.4 | STRICT | Off. When enabled, both the car and its driver, if present, must be types 1–5. Row 6 still applies. |
+| 3.1 | COMPACT | Off. Shortens driving notices and hides chain details and the next bonus on the ribbon. |
+| 3.2 | POSITION | Top center. Move the panel to the upper left or right to clear other gauges. |
+| 2.5 | PERFORMANCE | Off. When on, the scan interval is at least 1.5 times the normal interval. Try it in dense traffic. |
 
-The switch, level, preset and regular settings save automatically. Challenges, points, achievements and records last for the current script session. The HUD shows Simplified Chinese and English together. If drawing text raises an error or returns false, it switches to English for the session. If the font silently draws boxes, read the English labels beside them.
+### Driving modes and career
+
+- **ARCADE** keeps all seven launch styles. Frenzy, events and timed bowling apply only in Arcade.
+- **SMART** checks closing speed and projected lateral position up to 28 m ahead. It leaves matching or receding traffic alone, skips a detected obstruction on the chosen side and accepts manual horn requests.
+- **HORN** acts only on keyboard requests. N matches the local Bogdy horn binding. Release the brakes first, even at a standstill. Tap for one nudge. Tap again within 0.38 s for up to two more. Requests expire after 0.65 s. Set `keys.horn` to your horn key or zero to disable. The script does not play a sound.
+- Both assists preserve the target's vertical and player-axis forward velocity. MOVE means a lateral nudge was sent. CLEAR requires at least 0.5 m of outward movement to a position at least 2.5 m from the original centerline. Nearby samples cannot guarantee a free lane. **No mode writes player velocity.** Physical collisions may still slow you down.
+- **PASS** never pushes vehicles. At 72 km/h or more, overtake occupied, moving traffic in the same direction with a speed advantage of at least 2 m/s. Keep roughly 2.15–4.25 m between vehicle centers laterally. This uses sampled positions, not contact detection. Score 100 points times the multiplier, up to 5×. Chain within 4 s. Each car has a 5 s cooldown.
+- **Career (page 4) and Badges (page 5)** are read-only. VISE Storage saves points, lifts, best bowling score, longest arcade chain, clears, horn clears, passes and best pass streak score under `career_v1`. Six badges show progress or completion. SAVE ERROR means a write failed. The next scoring event retries. Live rounds and temporary skills reset on restart.
+
+The switch, level, preset and regular settings save automatically. The bilingual HUD falls back to English on text drawing failure.
 
 <details>
 <summary>Remap keys or disable conflicting bracket shortcuts</summary>
@@ -91,7 +102,7 @@ The switch, level, preset and regular settings save automatically. Challenges, p
 Close the game and edit only `options.keys` in the [entry script](scripts/traffic_plow.luau). This example disables the bracket keys but keeps presets on `F3` and both toggle keys. The numbers are Windows virtual key codes.
 
 ```luau
-keys = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0, raise=0},
+keys = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0, raise=0, horn=0x4E},
 ```
 
 `backslash` controls the single-key toggle and the Ctrl menu shortcut. `preset` controls presets, row selection and the Shift shortcut for changing a value. Setting either to 0 removes the corresponding menu controls. Pick distinct keys and restart to test. Holding Alt suppresses shortcuts.
@@ -173,7 +184,7 @@ When the script detects a stopped game clock, a fully faded screen or unavailabl
 
 ### Random events
 
-Turn on row 5 to let an eligible scoring lift trigger an event. The triggering lift scores normally. Another event can start on a scoring lift at least eight seconds after the previous event's scheduled end. Using Lucky Hit early does not shorten that wait.
+Turn on ARCADE row 5 to let an eligible scoring lift trigger an event. The triggering lift scores normally. Another event can start on a scoring lift at least eight seconds after the previous event's scheduled end. Using Lucky Hit early does not shorten that wait.
 
 | Event | Duration | Effect |
 | --- | --- | --- |
@@ -196,7 +207,7 @@ Search the current run of `vise.log` for `[TrafficPlow]`. Check loading, the swi
 | `speed` / `airborne` / `own class` | Drive a grounded road car forward, normally at least 7.2 km/h. Avoid testing in reverse, at a standstill or on a motorcycle. |
 | `geometry` / `trajectory` | Approach from directly behind on level ground. Distant, off-axis and diverging targets can be skipped. |
 | `protected car` / `protected driver` / `unclassified` | Check the type pair. Default filtering accepts `6/6`, sometimes seen in ordinary traffic. Strict filtering skips it. Types 7 and higher are excluded. |
-| `parked disabled` / `unknown parked` / `invalid driver` | Check row 6. Empty cars of unknown type and invalid driver handles are still skipped. |
+| `parked disabled` / `unknown parked` / `invalid driver` | Check DRIVING → PARKED. Empty cars of unknown type and invalid driver handles are still skipped. |
 | `last owned` / `attached/air` / `wheels/class` / `seat changed` | Try a different grounded, unattached road car that you did not just drive. Seats are rechecked before launch. |
 | `cooldown` | Each target has a 1.25-second cooldown in active game time. Toggling off and back on preserves the remaining time. |
 | `native unavailable` / `list unavailable` | The native interface or vehicle list reader is missing. The mod retries after about half a second. If persistent, check the VISE version, profile and Luau interfaces. |
@@ -248,7 +259,7 @@ python -X utf8 tests/check.py --bin-dir "C:\Tools\Luau" --package-dir dist
 
 The first command runs the simulations. The second runs the full checks. The third shows how to supply a custom tools directory and create an install ZIP. Replace the example path with your own. [The runner](tests/check.py) checks compilation, static analysis, entry loading, default execution, `--codegen`, `-O2` and documentation in a temporary staging directory. If Luau cannot resolve a Unicode temporary path, set `TMPDIR` to an ASCII-only directory for that command.
 
-After all checks pass, the packaging option writes `dist/Traffic-Plow-0.5.3-alpha.zip` with just the two scripts and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
+After all checks pass, the packaging option writes `dist/Traffic-Plow-0.6.0-alpha.zip` with just the two scripts and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
 
 For in-game checks, try repeat lifts and two-second chain banking. Open settings during the last ten seconds to check the amber countdown and score. Wait for `FINISHED`, then close settings to check that the full results remain visible for five seconds. Also test pause and resume, driverless vehicles, the compact HUD, English fallback and the driving report.
 

@@ -2,9 +2,10 @@
 -- [ / ] 调整 0–10 档，反斜杠或 F2 开关。F3 循环切换纸片 3、推土机 6、狂暴 10。
 -- Ctrl + 反斜杠打开设置，F3 选下一项，Shift + F3 更改，Ctrl + 反斜杠收起。
 -- Windows virtual keys. Set lower and raise to 0 if the launcher uses [ ] for aiming.
-local version = '0.5.3-alpha'
+-- Ctrl+F3 翻页。鸣笛键跟随本地键盘映射 N，可改成自己的喇叭键或 0 禁用。
+local version = '0.6.0-alpha'
 local options = {
-    keys = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0xDB, raise=0xDD},
+    keys = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0xDB, raise=0xDD, horn=0x4E},
 }
 local ok, plow = pcall(require, "traffic_plow_core")
 if not ok then
