@@ -4,22 +4,22 @@
 
 Part a queue of cars at an intersection or see how many different vehicles you can lift in 60 seconds. Traffic Plow is a VISE Luau driving mod for single-player GTA VI. Inspired by the heavy-car effect in GTA San Andreas, it launches NPC traffic and empty cars ahead of you. It reads your car's motion and leaves shifting, braking and handling to the game and your driving mods.
 
-**[Download Traffic-Plow-0.6.1-alpha.zip](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.1-alpha/Traffic-Plow-0.6.1-alpha.zip)** · [Release notes and SHA-256](https://github.com/3150214587/gta6-traffic-plow/releases/tag/v0.6.1-alpha)
+**[Download Traffic-Plow-0.6.2-alpha.zip](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.2-alpha/Traffic-Plow-0.6.2-alpha.zip)** · [Release notes and SHA-256](https://github.com/3150214587/gta6-traffic-plow/releases/tag/v0.6.2-alpha)
 
 Use all three files under `scripts/` for ten strength levels, seven launch styles, skill chains and the timed challenge. This version leaves player speed alone. The throttle-based recovery in 0.3.1 has been removed. Play in offline free roam on Windows. Press `F2` and check for `关闭` or `OFF` before starting a mission.
 
 | Version | What to download |
 | --- | --- |
-| **0.6.1-alpha pre-release** | The installation ZIP includes the [entry script](scripts/traffic_plow.luau), [core module](scripts/lib/traffic_plow_core.luau) and [HUD sheet](scripts/traffic_plow/hud.png). Simulation checks have passed. In-game verification is pending. |
+| **0.6.2-alpha pre-release** | The installation ZIP includes the [entry script](scripts/traffic_plow.luau), [core module](scripts/lib/traffic_plow_core.luau) and [HUD sheet](scripts/traffic_plow/hud.png). Simulation checks have passed. In-game verification is pending. |
 | **0.3.1-alpha archive** | [Older install ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17-second gameplay video](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4). This build predates the settings menu and challenges described below. |
 
-**0.6.1 quick start.** For English, go to page 3, row 4 and press `Shift + F3`. Open settings with `Ctrl + \`, press `Ctrl + F3` once for Driving, then press `Shift + F3` on the first row to cycle drive modes. Arcade is the default. Simulation tested, pending in-game validation.
+**0.6.2 quick start.** Open settings with `Ctrl + \`. On the number pad use `8 / 2` to select a row, `4 / 6` to change it, `7 / 9` for pages and `0` to close. The highlighted row shows a short explanation. Language follows the game by default. In-game frame rates still need testing.
 
 [Installation](#installation) · [First drive](#first-drive) · [Controls](#controls) · [Launch styles](#launch-styles) · [Scoring and challenges](#scoring-and-challenges) · [Troubleshooting](#troubleshooting) · [Performance](#performance) · [Compatibility and uninstall](#compatibility-and-uninstall) · [Development and feedback](#development-and-feedback)
 
-![Simulated 0.6.1 HUD with Chinese and English status cards, skill chains, bonus banners and settings shown side by side.](docs/hud-0.6.1.png)
+![Simulated bilingual preview of the 0.6.2 menu with Hit HUD selected and contextual help.](docs/hud-0.6.2.png)
 
-[Watch the 14-second HUD preview](docs/hud-0.6.1.mp4), rendered from the mod's drawing commands. In the game, only the selected language appears. The default is Simplified Chinese. Open the menu with `Ctrl + \` and press `Ctrl + F3` twice. Row 3 changes text size and row 4 switches languages.
+[Watch the earlier 14-second scoring preview](docs/hud-0.6.1.mp4). The image above shows the updated menu.
 
 ![In the older gameplay recording a silver sedan tumbles above an intersection as a pink SUV drives through.](docs/cover.jpg)
 
@@ -34,9 +34,9 @@ All clips come from one offline drive with 0.3.1, Victory Bogdy and **level 5**.
 The target setup is GTA VI build **1.0.2.1** with [VISE](https://github.com/letilav0/VISE) **1.2.0**. Enable Luau, use a native profile that matches your game build and check that `vise.log` records script loading. The nearby vehicle list layout may differ on other builds.
 
 1. Close the game. Find `vise.ini` in the runner you actually launch. If upgrading, back up the existing Traffic Plow files outside the scripts folder and note any remapped keys.
-2. Extract [Traffic-Plow-0.6.1-alpha.zip](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.1-alpha/Traffic-Plow-0.6.1-alpha.zip). Merge the complete `scripts/` folder into the directory containing `vise.ini`. Keep the other mods in place. The new HUD requires `scripts/traffic_plow/hud.png`.
+2. Extract [Traffic-Plow-0.6.2-alpha.zip](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.2-alpha/Traffic-Plow-0.6.2-alpha.zip). Merge the complete `scripts/` folder into the directory containing `vise.ini`. Keep the other mods in place. Replace the previous sheet with the matching `scripts/traffic_plow/hud.png`.
 3. Check for an extra `.txt` or `.html` extension or a nested `scripts/scripts` directory. The entry's `version` must match `Plow.VERSION` in the core. If using an install ZIP built by this repository's test runner, start at the `scripts` folder inside it.
-4. Launch the game. Look for `[TrafficPlow] 0.6.1-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
+4. Launch the game. Look for `[TrafficPlow] 0.6.2-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
 
 ```text
 Runner folder/
@@ -52,7 +52,7 @@ Runner folder/
 With fresh settings, expect a line like this.
 
 ```text
-[TrafficPlow] 0.6.1-alpha ready; enabled=true level=3 preset=paper mode=classic
+[TrafficPlow] 0.6.2-alpha ready; enabled=true level=3 preset=paper mode=classic
 ```
 
 ## First drive
@@ -73,9 +73,14 @@ To match the **level 5** setting in the clips, press `]` twice from level 3. Kee
 | `[` / `]` | Decrease or increase strength outside the menu. Level 0 disables the mod. Levels 1–10 enable it. |
 | `F3` | Outside settings, cycle Paper 3 → Bulldozer 6 → Mayhem 10. After a manual adjustment the next preset is Paper. |
 | `Ctrl + \` | Open or close settings. The menu always opens on row 1. Driving and challenge time continue. |
+| Numpad `8 / 2` or `↑ / ↓` | Previous or next row, with wraparound. |
+| Numpad `4 / 6` or `← / →` | Previous or next value. Numpad `5` or Enter also selects the next value. |
+| Numpad `7 / 9` or `Page Up / Page Down` | Previous or next page. Numpad `0` or Backspace closes settings without toggling the mod. |
 | `F3` / `Ctrl + F3` in settings | Next row on this page / next page. Both wrap around. |
 | `Shift + F3` in settings | Change the selected option. Release Shift before pressing F3 to move again. |
- Starting Bowling selects Arcade. Changing drive mode cancels the round, events and streak.
+
+Starting Bowling selects Arcade. Changing drive mode cancels the round, events and streak.
+
 **Start a timed round.** Stop somewhere safe. Press `Ctrl + \`, tap `F3` once to reach row 2, press `Shift + F3` to set it to `ON` and close with `Ctrl + \`. If you see `ENABLE MOD TO START`, press `F2`. When `60s BOWLING READY` appears, drive toward your first target. The first scoring lift starts the countdown.
 
 | Page and row | Setting | Default and behavior |
@@ -93,7 +98,8 @@ To match the **level 5** setting in the clips, press `]` twice from level 3. Kee
 | 3.1 | COMPACT | Off. Shortens driving notices and hides chain details and the next bonus on the ribbon. |
 | 3.2 | POSITION | Top center. Move the panel to the upper left or right to clear other gauges. |
 | 3.3 | TEXT SIZE | Normal, Large (default), XL. Scales with viewport height. |
-| 3.4 | LANGUAGE | Simplified Chinese (default) or English. |
+| 3.4 | LANGUAGE | Auto, Simplified Chinese or English. Existing overrides take priority. |
+| 3.5 | HIT HUD | On. Turn off to hide hit, score and badge overlays. Scoring, settings, status notices and the challenge timer stay active. |
 
 ### Driving modes and career
 
@@ -102,9 +108,9 @@ To match the **level 5** setting in the clips, press `]` twice from level 3. Kee
 - **HORN** acts only on keyboard requests. N matches the local Bogdy horn binding. Release the brakes first, even at a standstill. Tap for one nudge. Tap again within 0.38 s for up to two more. Requests expire after 0.65 s. Set `keys.horn` to your horn key or zero to disable. The script does not play a sound.
 - Both assists preserve the target's vertical and player-axis forward velocity. MOVE means a lateral nudge was sent. CLEAR requires at least 0.5 m of outward movement to a position at least 2.5 m from the original centerline. Nearby samples cannot guarantee a free lane. **No mode writes player velocity.** Physical collisions may still slow you down.
 - **PASS** never pushes vehicles. At 72 km/h or more, overtake occupied, moving traffic in the same direction with a speed advantage of at least 2 m/s. Keep roughly 2.15–4.25 m between vehicle centers laterally. This uses sampled positions, not contact detection. Score 100 points times the multiplier, up to 5×. Chain within 4 s. Each car has a 5 s cooldown.
-- **Career (page 4) and Badges (page 5)** are read-only. VISE Storage saves points, lifts, best bowling score, longest arcade chain, clears, horn clears, passes and best pass streak score under `career_v1`. Six badges show progress or completion. SAVE ERROR means a write failed. The next scoring event retries. Live rounds and temporary skills reset on restart.
+- **Career (page 4) and Badges (page 5)** are read-only. VISE Storage saves points, lifts, best bowling score, longest arcade chain, clears, horn clears, passes and best pass streak score under `career_v1`. Six badges show progress or completion. SAVE ERROR means a write failed. A failed save is retried after about five seconds. Live rounds and temporary skills reset on restart.
 
-The HUD starts in Simplified Chinese with large text. Open settings with `Ctrl + \`, press `Ctrl + F3` twice, then press `F3` three times to select language (语言). Use `Shift + F3` to switch to English. Row 3 adjusts text size. Changes apply immediately and persist. The HUD page includes the timing readout.
+Press `Ctrl + \` and tap numpad `9` twice to reach HUD. Row 3 adjusts size, row 4 selects language and row 5 controls collision overlays. Auto periodically reads the game language. Both Chinese variants use Simplified Chinese. Other languages use English. If the game API is unavailable, the current display stays in place, initially Chinese. Manual selections persist until you switch back to Auto.
 
 Traffic Plow draws clipped images from its own Noto Sans SC sheet. It retries pending images without changing languages. After editing captions, developers can rebuild the PNG and inline coordinates using Pillow and `python tools/hud_atlas.py path/to/NotoSansSC-VF.ttf`.
 
@@ -238,11 +244,15 @@ Search the current run of `vise.log` for `[TrafficPlow]`. Check loading, the swi
 
 ## Performance
 
+For post-impact stutter, repeat the same drive at the same strength and graphics settings with Hit HUD on and off. Then compare with the mod disabled via `F2`. Close settings and wait for notices to disappear. Two tick gaps over 120 ms within one second suppress collision effects for one second while scoring continues. Career saves are batched after 0.45 seconds of quiet or about three seconds of continuous scores. Opening the menu, disabling the mod and normal unload also flush pending scores. An abrupt exit can lose pending progress.
+
 The mod copies up to the first 24 nearby handles, rotates through up to eight entries per scan, checks at most three cars in detail and selects at most one. Each scan skips duplicate handles and starts fresh on the next pass. Target model classification stays cached for one second. Wheel contact and seats are rechecked. Performance mode changes the scan interval while keeping the next physics callback available for readback.
 
 | Summary field | Meaning |
 | --- | --- |
 | `active` / `avg_ms` / `peak_ms` | Sample count, mean and peak duration of active physics callbacks in this reporting period. Overall frame time includes other work. The HUD settings page's AVG / PEAK cover the session and show `--` without a timer. |
+| `hud_peak_ms` / `save_peak_ms` / `writes` | Peak script time submitting the HUD, peak career save time and count of save attempts. Asynchronous GPU work is excluded. |
+| `gap120` / `hit_hud` / `utc` | Count of script tick gaps above 120 ms, Hit HUD setting and Unix seconds at report time. |
 | `over1ms` / `scan_scale` | Number of samples taking at least 1 ms / current scan interval multiplier. Every eight samples, an average above 1 ms gradually increases the interval up to 2×. Below 0.8 ms it gradually recovers. |
 | `sent` / `verified` | Requests and confirmed lifts during this period. A readback can land in the next period. |
 
@@ -276,7 +286,7 @@ python -X utf8 tests/check.py --bin-dir "C:\Tools\Luau" --package-dir dist
 
 The first command runs the simulations. The second runs the full checks. The third shows how to supply a custom tools directory and create an install ZIP. Replace the example path with your own. [The runner](tests/check.py) checks compilation, static analysis, entry loading, default execution, `--codegen`, `-O2` and documentation in a temporary staging directory. If Luau cannot resolve a Unicode temporary path, set `TMPDIR` to an ASCII-only directory for that command.
 
-After all checks pass, the packaging option writes `dist/Traffic-Plow-0.6.1-alpha.zip` with two scripts, the HUD sheet and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
+After all checks pass, the packaging option writes `dist/Traffic-Plow-0.6.2-alpha.zip` with two scripts, the HUD sheet and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
 
 For in-game checks, try repeat lifts and two-second chain banking. Open settings during the last ten seconds to check the amber countdown and score. Wait for `FINISHED`, then close settings to check that the full results remain visible for five seconds. Also test pause and resume, driverless vehicles, the compact HUD, language switching, all three text sizes and the driving report.
 

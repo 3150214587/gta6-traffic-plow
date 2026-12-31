@@ -25,7 +25,7 @@ assert(not plow.impulse(11,25,4,0,0,-10,0,1))
 assert(not plow.impulse(1.5,25,4,0,0,-10,0,1))
 local tests = 0
 local preferences = {
-    drive=true,brake=true,career_v1=true,textSize=true,language=true,
+    drive=true,brake=true,career_v1=true,textSize=true,language=true,hitHud=true,
     level=true,enabled=true,presetIndex=true,mode=true,parked=true,compact=true,
     performance=true,strict=true,position=true,rewards=true,events=true,frenzy=true,
 }
@@ -59,6 +59,12 @@ local function run(s, expected)
     end
     local function call(n,sig,h,a,b,c)
         assert(nativeReady(), 'native called while unavailable')
+        if n=='LOCALIZATION::GET_CURRENT_LANGUAGE' then
+            assert(sig=='->u32')
+            s.languageCalls=(s.languageCalls or 0)+1
+            if s.languageError then error('language missing') end
+            return if s.gameLanguage then s.gameLanguage(frame) else 12
+        end
         calls+=1
         if type(h)=='string' then h=string.gsub(h,'%z','') end
         if n == 'MISC::GET_GAME_TIMER' then
@@ -172,10 +178,16 @@ local function run(s, expected)
     local config=table.clone(s.options or {})
     -- Exercise the English captions in legacy cases and the actual shipped default separately.
     if not s.zh and not config.language and not storage.language then config.language='en' end
-    local session=plow.start({time=if s.noTimer then nil else {clock=clock},memory=if s.noMemory then nil else memory,native={available=available,
+    local unload
+    local session=plow.start({time=if s.noTimer then nil else {clock=clock,now=function() return 1234 end},
+        on_unload=function(f) unload=f end,joaat=function(tag) return if tag=='zh-cn' then 123456 else 654321 end,
+        memory=if s.noMemory then nil else memory,native={available=available,
         handle_valid=function(h) return #h==16 and h~=handle('') and h~=handle('stale') end,call=call},
         storage={get=function(k) return storage[k] end,set=function(k,v)
-            if k=='career_v1' and s.storageError then return false end
+            if k=='career_v1' then
+                s.careerWrites=(s.careerWrites or 0)+1
+                if s.storageError then return false end
+            end
             assert(preferences[k] and type(v)~='table', 'unexpected persisted setting '..k)
             storage[k]=v
             return true
@@ -202,7 +214,7 @@ local function run(s, expected)
         candidates,details,writes=0,0,0
         local firstLabel=#labels+1
         countdownColor=nil
-        tick(if i==(s.gapAt or 2) then s.dt or 1/60 else 1/60)
+        tick(if s.steps and s.steps[i] then s.steps[i] elseif i==(s.gapAt or 2) then s.dt or 1/60 else 1/60)
         if s.atlas then s.atlas.beginFrame(i) end
         hud()
         if s.atlas then
@@ -219,6 +231,7 @@ local function run(s, expected)
             if s.inspect and s.inspect[i] then s.inspect[i](current,session) end
         end
     end
+    if s.unload then unload('reload') end
     assert(errors==0 and #velocity==expected, 'case '..tostring(tests+1)..' npc='..#velocity..' errors='..errors)
     if s.bench then print(s.bench,'ticks',frame,'scans',queries,'native',calls,'reads',reads,'availability',checks);return end
     assert(queries<=frame)
@@ -664,7 +677,7 @@ local function overtaking(frame)
     return 2.8,3-(frame-1)*0.5,0
 end
 local profile={}
-run({options=pass,storage=profile,speed=40,other=10,frames=35,track=overtaking,
+run({options=pass,storage=profile,speed=40,other=10,frames=35,track=overtaking,unload=true,
     label='+100',hud={[35]='100 x1'},session={passChain=1,passScore=100,points=0}},0)
 run({options=pass,storage=profile,speed=0,inspect={[1]=function(_,s)
     assert(s.career.passes==1 and s.career.run==100 and s.career.points==100 and s.passChain==0)
@@ -681,7 +694,7 @@ run({options=pass,speed=40,other=10,track=function(f) return if f<=6 then 2.8 el
     frames=30,session={passScore=0}},0)
 run({options=pass,speed=40,other=10,track=overtaking,frames=370,hud={[265]='PASS BANKED'},inspect={[370]=function(t) assert(t=='') end}},0)
 local progress={}
-run({storage=progress,frames=3605,despawn=2,readback=true,options={challenge=true}},1)
+run({storage=progress,frames=3605,despawn=2,readback=true,options={challenge=true},unload=true},1)
 run({storage=progress,enabled=false,keys={220,114,114,114,114,114},frames=6,
     modifiers={'CTRL','CTRL','CTRL','CTRL','CTRL','CTRL'},speed=0,
     hud={[1]='ARCADE',[2]='DRIVING',[3]='HUD',[4]='CAREER',[5]='BADGES',[6]='ARCADE'},
@@ -736,24 +749,73 @@ local function capture(width,height,fail)
     return atlas
 end
 local function empty(text) assert(text=='','stale HUD: '..text) end
+-- Num Lock on and off, arrow cluster, page wrap in both directions, and read-only rows.
+local padSettings={}
+run({speed=0,storage=padSettings,frames=12,keys={220,104,98,100,102,105,101,105,104,102,103,96},
+    modifiers={'CTRL'},hud={'TOSS CARS','SHORT EVENTS','TO THE SIDE','PICK A STYLE','TOSS CARS','ARCADE',
+        'NUDGE SLOW','HUD','HIDE HIT','HIT HUD','DRIVING'},session={menu=0,drive='smart',hitHud=false}},0)
+assert(padSettings.hitHud==false and padSettings.drive=='smart' and padSettings.mode=='classic')
+run({speed=0,frames=11,keys={220,37,39,40,13,38,33,34,36,12,8},modifiers={'CTRL'},
+    hud={'ARCADE','PICK A STYLE','TOSS CARS','FIRST LIFT','BOWLING','TOSS CARS','BADGES','ARCADE','READ ONLY','BADGES'},
+    session={page=5,menu=0,challenge=true,mode='classic'}},0)
+run({speed=0,frames=5,keys={220,103,103,98,101},modifiers={'CTRL'},session={page=4,menu=2},
+    hud={[4]='TOTAL CONFIRMED LIFTS',[5]='READ ONLY'}},0)
+run({speed=0,frames=4,keys={220,40,12,45},modifiers={'CTRL'},session={challenge=true,menu=0}},0)
+run({speed=0,frames=6,keys={104,98,100,102,105,101},session={menu=0,page=1,mode='classic'}},0)
+-- Auto follows game IDs and locale hashes. Explicit choices must not poll the game.
+for _,id in ipairs({0,9,12,123456,4}) do
+    local zh=id==9 or id==12 or id==123456
+    local auto={zh=true,speed=0,frames=30,gameLanguage=function() return id end,
+        session={language='auto',autoLanguage=if zh then 'zh' else 'en'},label=if zh then '开路先锋' else 'TRAFFIC PLOW'}
+    run(auto,0)
+    assert(auto.languageCalls==1)
+end
+local manual={zh=true,speed=0,storage={language='en'},label='TRAFFIC PLOW'}
+run(manual,0)
+assert(not manual.languageCalls)
+run({zh=true,languageError=true,speed=0,frames=3,label='开路先锋'},0)
+run({zh=true,unavailableUntil=30,gameLanguage=function() return 0 end,frames=80,speed=0,hud={[75]='TRAFFIC PLOW'}},0)
+run({zh=true,speed=0,frames=310,keys={220},modifiers={'CTRL'},
+    gameLanguage=function(f) return if f<100 then 0 else 12 end,hud={[1]='ARCADE',[309]='街机'}},0)
+run({zh=true,speed=0,frames=7,keys={220,105,105,104,104,102,102},modifiers={'CTRL'},
+    storage={language='en'},hud={[5]='ENGLISH',[6]='跟随游戏',[7]='简体中文'},session={language='zh'}},0)
+-- Batch persistence, including reload, failures and retries. No writes on the impact frame.
+local burst={frames=60,fleet={0,0,0},readback=true,storage={},inspect={
+    [14]=function(_,s) assert(s.saveAt and not s.storage.get('career_v1') and s.career.points==400) end}}
+run(burst,3)
+assert(burst.careerWrites==1 and burst.storage.career_v1:find('400,3,0,3',1,true)==1)
+local leave={frames=2,storage={},readback=true,unload=true}
+run(leave,1)
+assert(leave.careerWrites==1 and leave.storage.career_v1)
+local retrySave={readback=true,frames=350,despawn=2,storageError=true,storage={}}
+retrySave.inspect={[80]=function(_,state) assert(state.unsaved);retrySave.storageError=false end}
+run(retrySave,1)
+assert(retrySave.careerWrites==2 and retrySave.storage.career_v1)
+local quiet=capture(1920,1080)
+run({atlas=quiet,frames=230,readback=true,despawn=2,options={hitHud=false},session={points=100},
+    log='readback=verified'},1)
+for i=153,230 do assert(#quiet.frames[i].draws==0 and #quiet.frames[i].rects==0) end
+run({readback=true,despawn=2,frames=250,steps={[5]=0.18,[6]=0.15},hud={[4]='ROAD SWEEPER',[70]='ROAD SWEEPER'},
+    inspect={[6]=empty,[30]=empty},log='writes=1 gap120=2 hit_hud=true utc=1234'},1)
+run({readback=true,despawn=2,frames=15,steps={[5]=0.18,[6]=0.15},keys={[8]=220},modifiers={[8]='CTRL'},
+    hud={[8]='ARCADE'},session={points=100}},1)
 run({zh=true,speed=0,frames=160,hud={[1]='开路先锋',[145]='档位'},inspect={[160]=empty},
-    absent={'PLOW','LEVEL','AVG','PEAK','CLASSIC','CUSTOM'},session={textSize='large',language='zh'}},0)
+    absent={'PLOW','LEVEL','AVG','PEAK','CLASSIC','CUSTOM'},session={textSize='large',language='auto',autoLanguage='zh'}},0)
 run({zh=true,readback=true,despawn=2,frames=230,hud={[2]='道路清道夫',[121]='道路清道夫',[122]='技巧入账',[208]='技巧入账'},
     inspect={[225]=empty},absent={'PLOW','CLASSIC','COMBO','NEXT','CHAIN','LIFT','AVG','??'}},1)
 local storedHud={}
 local pageKeys={220,114,114,114,114,114,114,114,220}
 local pageMods={'CTRL','CTRL','CTRL',nil,nil,'SHIFT',nil,'SHIFT','CTRL'}
 run({zh=true,speed=0,storage=storedHud,frames=9,keys=pageKeys,modifiers=pageMods,
-    hud={'弹飞方式','工作模式','界面位置','字号','大','特大','语言','ENGLISH','TRAFFIC PLOW'},
-    inspect={[8]=function(t) assert(not t:find('界面',1,true)) end}},0)
-assert(storedHud.language=='en' and storedHud.textSize=='extra')
+    hud={'弹飞方式','工作模式','界面位置','字号','大','特大','语言','简体中文','开路先锋'}},0)
+assert(storedHud.language=='zh' and storedHud.textSize=='extra')
 run({zh=true,speed=0,storage=storedHud,frames=9,keys=pageKeys,modifiers=pageMods,
-    hud={'MODE','DRIVING','POSITION','TEXT SIZE','XL','NORMAL','LANGUAGE','简体中文','开路先锋'},
-    inspect={[8]=function(t) assert(not t:find('ENGLISH',1,true)) end}},0)
-assert(storedHud.language=='zh' and storedHud.textSize=='normal')
+    hud={'弹飞方式','工作模式','界面位置','字号','特大','标准','语言','ENGLISH','TRAFFIC PLOW'},
+    inspect={[8]=function(t) assert(not t:find('界面',1,true)) end}},0)
+assert(storedHud.language=='en' and storedHud.textSize=='normal')
 for _,fault in ipairs({'false','throw'}) do
     local retry=capture(1920,1080,fault)
-    run({zh=true,atlas=retry,frames=3,speed=0,session={language='zh'}},0)
+    run({zh=true,atlas=retry,frames=3,speed=0,session={language='auto',autoLanguage='zh'}},0)
     assert(#retry.frames[1].draws==0 and #retry.frames[2].draws>0)
 end
 local sizes={}
@@ -761,13 +823,25 @@ for _,size in ipairs({'normal','large','extra'}) do
     local sheet=capture(1920,1080)
     run({zh=true,atlas=sheet,frames=230,despawn=2,readback=true,options={textSize=size}},1)
     local frame=sheet.frames[35]
-    assert(#frame.draws>=7 and #frame.draws<25)
+    assert(#frame.draws==4,'first hit must use four cached sprites')
     table.insert(sizes,frame.draws[1][8])
     assert(sheet.frames[2].draws[1][8]<sizes[#sizes] and sheet.frames[8].draws[1][8]>sizes[#sizes])
     assert(sheet.frames[205].draws[1][12]<1 and #sheet.frames[225].draws==0)
 end
 assert(sizes[1]<sizes[2] and sizes[2]<sizes[3])
 for _,lang in ipairs({'zh','en'}) do
+    -- Render every help line and enum with the shipped sheet, including read-only rows.
+    local keys={220}
+    for page,n in ipairs({5,5,5,8,6}) do
+        if page>1 then table.insert(keys,105) end
+        for row=1,n do
+            if row>1 then table.insert(keys,98) end
+            local count=if page==1 and row==1 then 7 elseif page==2 and row==1 then 4 else 0
+            for _=1,count do table.insert(keys,102) end
+        end
+    end
+    run({atlas=capture(1280,720),width=1280,height=720,frames=#keys,speed=0,options={language=lang,textSize='extra'},
+        keys=keys,modifiers={'CTRL'}},0)
     local sheet=capture(1920,1080)
     run({atlas=sheet,frames=18,fleet={0,0,0},readback=true,options={language=lang},
         session={chainPoints=400,chain=3}},3)

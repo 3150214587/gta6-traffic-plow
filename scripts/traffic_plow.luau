@@ -3,8 +3,9 @@
 -- Ctrl + 反斜杠打开设置，F3 选下一项，Shift + F3 更改，Ctrl + 反斜杠收起。
 -- Windows virtual keys. Set lower and raise to 0 if the launcher uses [ ] for aiming.
 -- Ctrl+F3 翻页。鸣笛键跟随本地键盘映射 N，可改成自己的喇叭键或 0 禁用。
--- 界面页可切换字号和语言。保留 scripts/traffic_plow/hud.png 字图。
-local version = '0.6.1-alpha'
+-- 菜单内小键盘 8/2 选行，4/6 更改，7/9 翻页，5 确认，0 收起。默认跟随游戏语言。
+-- Keep scripts/traffic_plow/hud.png with both scripts. Ctrl+\ opens the menu.
+local version = '0.6.2-alpha'
 local options = {
     keys = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0xDB, raise=0xDD, horn=0x4E},
 }

@@ -1,5 +1,5 @@
 -- Traffic Plow: clear occupied and parked road vehicles without global physics changes.
-local Plow = {VERSION='0.6.1-alpha'}
+local Plow = {VERSION='0.6.2-alpha'}
 local abs, min, max, sqrt = math.abs, math.min, math.max, math.sqrt
 local MAX_LEVEL, DEFAULT_LEVEL = 10, 3
 local CHAIN_TIME, PASS_TIME, BANK_TIME = 2, 4, 1.6
@@ -73,7 +73,7 @@ local MODES = {'classic','rocket','bowling','split','heavy','spring','random'}
 local POSITIONS = {'center','left','right'}
 local DRIVES = {'arcade','smart','horn','pass'}
 local NAMES = {
-    zh={'简体中文','CHINESE'}, en={'英文','ENGLISH'},
+    auto={'跟随游戏','AUTO'}, zh={'简体中文','CHINESE'}, en={'英文','ENGLISH'},
     normal={'标准','NORMAL'}, large={'大','LARGE'}, extra={'特大','XL'},
     arcade={'街机','ARCADE'}, smart={'智能让路','SMART'}, horn={'鸣笛开路','HORN'}, pass={'高速穿车','PASS'},
     classic={'经典','CLASSIC'}, rocket={'火箭','ROCKET'}, bowling={'保龄球','BOWLING'},
@@ -91,7 +91,8 @@ local PAGES = {
     {'parked','停放空车','PARKED'}, {'strict','严格筛选','STRICT'},
     {'performance','性能优先','PERFORMANCE'}}},
     {'界面','HUD',{{'compact','极简界面','COMPACT'}, {'position','界面位置','POSITION',POSITIONS},
-    {'textSize','字号','TEXT SIZE',{'normal','large','extra'}}, {'language','语言','LANGUAGE',{'zh','en'}}}},
+    {'textSize','字号','TEXT SIZE',{'normal','large','extra'}}, {'language','语言','LANGUAGE',{'auto','zh','en'}},
+    {'hitHud','碰撞提示','HIT HUD'}}},
     {'生涯','CAREER',{
     {'points','累计积分','POINTS'}, {'lifts','累计抬升','LIFTS'}, {'best','保龄球最高分','BOWLING'},
     {'chain','最长连锁','CHAIN'}, {'clears','确认让路','CLEARS'}, {'honks','鸣笛让路','HONKS'},
@@ -101,13 +102,48 @@ local PAGES = {
     {'best','保龄高手','STRIKE',1000}, {'honks','有急事，借过','BEEP',1},
     {'clears','畅通无阻','OPEN ROAD',25}, {'passes','穿梭高手','WEAVER',10}}},
 }
+-- Explain the selected value, including what to expect when it is enabled.
+local HELP = {
+    classic={'把前车向侧上方弹开','TOSS CARS UP AND TO THE SIDE'},
+    rocket={'大幅增加抬升高度','LAUNCH CARS HIGHER'},
+    bowling={'沿车道向前推车','PUSH CARS FORWARD IN A LINE'},
+    split={'向道路两侧分开车流','PART TRAFFIC TO BOTH SIDES'},
+    heavy={'压低抬升，保留前推','PUSH FORWARD WITH LESS LIFT'},
+    spring={'原地弹起，减少前冲','BOUNCE UP WITH LESS PUSH'},
+    random={'每次随机选择弹飞方式','PICK A STYLE FOR EACH HIT'},
+    challenge={'首次腾空开始计时，切回街机','FIRST LIFT STARTS ARCADE ROUND'},
+    rewards={'隐藏技巧条也会计分','HIDE SKILL BAR AND KEEP SCORING'},
+    frenzy={'连续得分提高下一击力度','CHAINS BOOST THE NEXT HIT'},
+    events={'得分时触发限时效果','SCORE TO TRIGGER SHORT EVENTS'},
+    arcade={'接近前车时自动弹开','LAUNCH CARS AS YOU APPROACH'},
+    smart={'靠近慢车时轻推让路','NUDGE SLOW TRAFFIC ASIDE'},
+    horn={'按喇叭才会推车让路','HONK TO NUDGE TRAFFIC ASIDE'},
+    pass={'高速近距离超车得分，不推车','PASS CLOSE AT 72+ KM/H  NO PUSH'},
+    brake={'刹车或拉手刹时暂停推车','STOP PUSHING WHILE BRAKING'},
+    parked={'允许推开无司机的车辆','INCLUDE CARS WITHOUT DRIVERS'},
+    strict={'只推常规车流，跳过可疑目标','ONLY PUSH REGULAR TRAFFIC'},
+    performance={'减少车流扫描，可能漏掉快车','FEWER SCANS MAY MISS FAST CARS'},
+    compact={'缩短提示，隐藏下档预告','HIDE EXTRA SCORE DETAILS'},
+    position={'把提示移到顶部左侧，中央或右侧','MOVE THE HUD ACROSS THE TOP'},
+    textSize={'调整菜单和得分提示的大小','RESIZE MENU AND SCORE TEXT'},
+    language={'自动识别游戏语言，也可手动选择','FOLLOW GAME OR CHOOSE A LANGUAGE'},
+    hitHud={'关闭碰撞和得分动画，仍计分','HIDE HIT AND SCORE FX  KEEP POINTS'},
+    points={'历次驾驶的得分总和','TOTAL POINTS ACROSS DRIVES'},
+    lifts={'成功弹起车辆的总次数','TOTAL CONFIRMED LIFTS'},
+    best={'单局挑战的最高得分','BEST SCORE IN ONE TIMED ROUND'},
+    chain={'连续得分的最多车辆数','MOST CARS IN ONE CHAIN'},
+    clears={'成功推离车道的车辆总数','TOTAL CARS MOVED ASIDE'},
+    honks={'鸣笛后成功让路的车辆数','CARS MOVED ASIDE BY HONKING'},
+    passes={'高速穿车模式的有效超车次数','CLOSE PASSES IN PASS MODE'},
+    run={'一次连续超车的最高得分','BEST PASS CHAIN SCORE'},
+}
 local function pageRows(s) return PAGES[s.page][3] end
 local DEFAULTS = {mode='classic',challenge=false,rewards=true,frenzy=false,events=false,
-    textSize='large',language='zh',
+    textSize='large',language='auto',hitHud=true,
     parked=true,strict=false,compact=false,position='center',performance=false,drive='arcade',brake=true}
 local KEYS = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0xDB, raise=0xDD, horn=0x4E}
 
--- A single versioned value per scoring event. Never save handles or live rounds.
+-- One versioned snapshot. Never save handles or live rounds.
 local function career(storage)
     local c={}
     local raw=storage.get('career_v1')
@@ -119,8 +155,6 @@ local function career(storage)
     return c
 end
 local function record(s,now)
-    local values={}
-    for i,row in ipairs(PAGES[4][3]) do values[i]=tostring(s.career[row[1]]) end
     for i,row in ipairs(PAGES[5][3]) do
         if not s.badges[i] and s.career[row[1]]>=row[4] then
             s.badges[i]=true
@@ -128,14 +162,15 @@ local function record(s,now)
         end
     end
     s.redraw=true
-    local ok,saved=pcall(s.storage.set,'career_v1',table.concat(values,','))
-    s.unsaved=not ok or saved==false
+    -- Coalesce a burst of hits. Use wall time even if gameplay has paused.
+    s.dirtySince=s.dirtySince or s.wall
+    s.saveAt=min(s.wall+0.45,s.dirtySince+3)
 end
 local function settings(storage, options)
     local c=career(storage)
     local s = {keys={}, menu=0, page=1, points=0, score=0, best=c.best, unique=0, roundBest=0,
         storage=storage,career=c,badges={},badgeUntil=0,passScore=0,passChain=0,passUntil=0,
-        hornLeft=0,hornUntil=0,lastHorn=-1,
+        hornLeft=0,hornUntil=0,lastHorn=-1,wall=0,autoLanguage='zh',quietUntil=0,
         chain=0, chainPoints=0, topChain=0, expires=0, seen={}, roundSeen={}, awards={},
         slowStreak=0, oncoming=0, lastSide=0, alternating=0, total=0, moving=0, empty=0, fastest=0,
         scored=0, scoredEmpty=0,
@@ -324,72 +359,94 @@ end
 
 -- BEGIN HUD CUTS
 local GLYPHS = {
-    ['#0']={0,0,46}, ['#1']={82,0,46}, ['#2']={164,0,46}, ['#3']={246,0,46},
-    ['#4']={328,0,46}, ['#5']={410,0,46}, ['#6']={492,0,46}, ['#7']={574,0,46},
-    ['#8']={656,0,46}, ['#9']={738,0,46}, ['#,']={820,0,26}, ['#.']={882,0,27},
-    ['#x']={945,0,46}, ['+']={0,136,31}, [',']={51,136,18}, ['-']={89,136,21},
-    ['.']={130,136,18}, ['/']={168,136,20}, ['0']={208,136,31}, ['1']={259,136,31},
-    ['2']={310,136,31}, ['3']={361,136,31}, ['4']={412,136,31}, ['5']={463,136,31},
-    ['6']={514,136,31}, ['7']={565,136,31}, ['8']={616,136,31}, ['9']={667,136,31},
-    [':']={718,136,18}, ['A']={756,136,35}, ['ARCADE']={811,136,213}, ['B']={1044,136,37},
-    ['BADGE']={1101,136,181}, ['BADGES']={1302,136,214}, ['BANKED']={1536,136,220}, ['BOWLING']={0,212,253},
-    ['BRAKE']={273,212,179}, ['BULLDOZER']={472,212,319}, ['C']={811,212,35}, ['CAREER']={866,212,210},
-    ['CENTER']={1096,212,212}, ['CHAIN']={1328,212,168}, ['CHINESE']={1516,212,232}, ['CLASSIC']={1768,212,220},
-    ['CLEAR']={0,288,171}, ['CLEARS']={191,288,204}, ['COMBO']={415,288,200}, ['COMPACT']={635,288,262},
-    ['COUNTERFLOW']={917,288,410}, ['CUSTOM']={1347,288,228}, ['D']={1595,288,38}, ['DOUBLE']={1653,288,219},
-    ['DRIVE']={0,364,159}, ['DRIVING']={179,364,222}, ['E']={421,364,33}, ['EMPTY']={474,364,180},
-    ['ENABLE']={674,364,209}, ['ENGLISH']={903,364,233}, ['ERROR']={1156,364,185}, ['EVENTS']={1361,364,206},
-    ['F']={1587,364,31}, ['FINISHED']={1638,364,251}, ['FRENZY']={0,440,204}, ['G']={224,440,38},
-    ['GRAVITY']={282,440,226}, ['H']={528,440,40}, ['HEAVY']={588,440,172}, ['HONKS']={780,440,191},
-    ['I']={991,440,18}, ['J']={1029,440,30}, ['K']={1079,440,37}, ['L']={1136,440,31},
-    ['LANGUAGE']={1187,440,289}, ['LARGE']={1496,440,174}, ['LEGEND']={1690,440,213}, ['LEVEL']={0,516,161},
-    ['LIFTS']={181,516,147}, ['LUCKY']={348,516,173}, ['M']={541,516,46}, ['MAKER']={607,516,188},
-    ['MAYHEM']={815,516,231}, ['MOVING']={1066,516,216}, ['N']={1302,516,40}, ['NORMAL']={1362,516,230},
-    ['O']={1612,516,41}, ['P']={1673,516,36}, ['PAPER']={1729,516,177}, ['PARKED']={0,592,216},
-    ['PASSES']={236,592,203}, ['PERFORMANCE']={459,592,404}, ['POINTS']={883,592,202}, ['POSITION']={1105,592,261},
-    ['POWER']={1386,592,195}, ['PRECISION']={1601,592,291}, ['Q']={1912,592,41}, ['R']={1973,592,37},
-    ['RANDOM']={0,668,237}, ['READY']={257,668,174}, ['RESULTS']={451,668,240}, ['REWARDS']={711,668,261},
-    ['RIGHT']={992,668,167}, ['ROCKET']={1179,668,217}, ['S']={1416,668,33}, ['SCORE']={1469,668,179},
-    ['SHIFT']={1668,668,156}, ['SKYWARD']={0,744,259}, ['SLALOM']={279,744,217}, ['SMART']={516,744,185},
-    ['SPACE']={721,744,172}, ['SPLIT']={913,744,152}, ['SPRING']={1085,744,202}, ['START']={1307,744,173},
-    ['STREAK']={1500,744,209}, ['STREET']={1729,744,204}, ['STRICT']={0,820,191}, ['STRIKE']={211,820,192},
-    ['SWEEP']={423,820,183}, ['SWEEPER']={626,820,253}, ['T']={899,820,34}, ['TRAFFIC']={953,820,221},
-    ['TRIPLE']={1194,820,189}, ['U']={1403,820,39}, ['UNSTOPPABLE']={1462,820,395}, ['UPSTREAM']={0,896,293},
-    ['V']={313,896,33}, ['W']={366,896,48}, ['WEAVER']={434,896,219}, ['X']={673,896,33},
-    ['Y']={726,896,31}, ['Z']={777,896,32}, ['\\']={829,896,20}, ['f']={869,896,20},
-    ['h']={909,896,34}, ['i']={963,896,16}, ['k']={999,896,33}, ['l']={1052,896,17},
-    ['m']={1089,896,51}, ['r']={1160,896,24}, ['s']={1204,896,27}, ['t']={1251,896,23},
-    ['x']={1294,896,30}, ['一举三得']={1344,896,208}, ['一球开路']={1572,896,208}, ['下档']={1800,896,104},
-    ['下行']={1924,896,104}, ['不可阻挡']={0,972,208}, ['严格筛选']={228,972,208}, ['低速霸王']={456,972,208},
-    ['保存失败']={684,972,208}, ['保龄球']={912,972,156}, ['保龄球挑战']={1088,972,260}, ['保龄球最高分']={1368,972,312},
-    ['保龄高手']={1700,972,208}, ['停放空车']={0,1048,208}, ['停车场奇迹']={228,1048,260}, ['关闭']={508,1048,104},
-    ['写实重车']={632,1048,208}, ['分']={860,1048,52}, ['分海']={932,1048,104}, ['刷新纪录']={1056,1048,208},
-    ['刹车暂停']={1284,1048,208}, ['双倍积分']={1512,1048,208}, ['右上']={1740,1048,104}, ['城市清道夫']={0,1124,260},
-    ['大']={280,1124,52}, ['失重街道']={352,1124,208}, ['字号']={580,1124,104}, ['峰值']={704,1124,104},
-    ['工作模式']={828,1124,208}, ['左上']={1056,1124,104}, ['左右横扫']={1180,1124,208}, ['左右穿针']={1408,1124,208},
-    ['已出击']={1636,1124,156}, ['已自定义按键']={0,1200,312}, ['已让路']={332,1200,156}, ['已达成']={508,1200,156},
-    ['平均']={684,1200,104}, ['幸运一击']={808,1200,208}, ['开启']={1036,1200,104}, ['开始计分']={1160,1200,208},
-    ['开路先锋']={1388,1200,208}, ['异常']={1616,1200,104}, ['弹簧']={1740,1200,104}, ['弹飞方式']={0,1276,208},
-    ['得分']={228,1276,104}, ['性能优先']={352,1276,208}, ['成就']={580,1276,104}, ['成就解锁']={704,1276,208},
-    ['技巧入账']={932,1276,208}, ['技巧提示']={1160,1276,208}, ['抬升']={1388,1276,104}, ['按喇叭开路']={1512,1276,260},
-    ['挑战结算']={1792,1276,208}, ['接二连三']={0,1352,208}, ['推土机']={228,1352,156}, ['撞击']={404,1352,104},
-    ['时速']={528,1352,104}, ['时速达到']={652,1352,208}, ['智能让路']={880,1352,208}, ['更改']={1108,1352,104},
-    ['最佳']={1232,1352,104}, ['最长连锁']={1356,1352,208}, ['最高']={1584,1352,104}, ['有急事，借过']={1708,1352,312},
-    ['未确认']={0,1428,156}, ['本局结束']={176,1428,208}, ['极简界面']={404,1428,208}, ['极速清场']={632,1428,208},
-    ['标准']={860,1428,104}, ['档位']={984,1428,104}, ['横扫长街']={1108,1428,208}, ['毫秒']={1336,1428,104},
-    ['火箭']={1460,1428,104}, ['特大']={1584,1428,104}, ['狂暴']={1708,1428,104}, ['狂热']={1832,1428,104},
-    ['生涯']={0,1504,104}, ['畅通无阻']={124,1504,208}, ['界面']={352,1504,104}, ['界面位置']={476,1504,208},
-    ['直冲云霄']={704,1504,208}, ['确认让路']={932,1504,208}, ['秒']={1160,1504,52}, ['秒挑战']={1232,1504,156},
-    ['移动']={1408,1504,104}, ['空车']={1532,1504,104}, ['穿梭高手']={1656,1504,208}, ['穿车入账']={0,1580,208},
-    ['穿车最高分']={228,1580,260}, ['简体中文']={508,1580,208}, ['精准开路']={736,1580,208}, ['累计抬升']={964,1580,208},
-    ['累计积分']={1192,1580,208}, ['纪录']={1420,1580,104}, ['纸片']={1544,1580,104}, ['经典']={1668,1580,104},
-    ['翻页']={1792,1580,104}, ['腾空']={1916,1580,104}, ['自定义']={0,1656,156}, ['英文']={176,1656,104},
-    ['街机']={300,1656,104}, ['让路中']={424,1656,156}, ['设置']={600,1656,104}, ['语言']={724,1656,104},
-    ['请先开启模组']={848,1656,312}, ['超级保龄球']={1180,1656,260}, ['车位腾空']={1460,1656,208}, ['车辆']={1688,1656,104},
-    ['连击']={1812,1656,104}, ['连击狂热']={0,1732,208}, ['连锁']={228,1732,104}, ['逆流先锋']={352,1732,208},
-    ['逆流而上']={580,1732,208}, ['道路清道夫']={808,1732,260}, ['随机']={1088,1732,104}, ['随机事件']={1212,1732,208},
-    ['顶部居中']={1440,1732,208}, ['首次抬升开始计时']={0,1808,416}, ['驾驶']={436,1808,104}, ['高速穿车']={560,1808,208},
-    ['高速超车']={788,1808,208}, ['鸣笛开路']={1016,1808,208}, ['鸣笛让路']={1244,1808,208},
+    ['#x1.0']={0,0,165}, ['#x2.0']={201,0,165}, ['#x3.0']={402,0,165}, ['#x4.0']={603,0,165},
+    ['#x5.0']={804,0,165}, ['#100']={1005,0,139}, ['#200']={1180,0,139}, ['#300']={1355,0,139},
+    ['#400']={1530,0,139}, ['#500']={1705,0,139}, ['#0']={0,136,46}, ['#1']={82,136,46},
+    ['#2']={164,136,46}, ['#3']={246,136,46}, ['#4']={328,136,46}, ['#5']={410,136,46},
+    ['#6']={492,136,46}, ['#7']={574,136,46}, ['#8']={656,136,46}, ['#9']={738,136,46},
+    ['#x']={820,136,46}, ['#.']={902,136,27}, ['#,']={965,136,26}, ['FOLLOW GAME OR CHOOSE A LANGUAGE']={0,272,717},
+    ['HIDE HIT AND SCORE FX  KEEP POINTS']={731,272,677}, ['HIDE SKILL BAR AND KEEP SCORING']={0,324,635}, ['FEWER SCANS MAY MISS FAST CARS']={649,324,633}, ['PASS CLOSE AT 72+ KM/H  NO PUSH']={1296,324,631},
+    ['SCORE TO TRIGGER SHORT EVENTS']={0,376,630}, ['FIRST LIFT STARTS ARCADE ROUND']={644,376,629}, ['BEST SCORE IN ONE TIMED ROUND']={1287,376,617}, ['INCLUDE CARS WITHOUT DRIVERS']={1422,272,607},
+    ['LAUNCH CARS AS YOU APPROACH']={0,428,597}, ['MOVE THE HUD ACROSS THE TOP']={611,428,589}, ['CARS MOVED ASIDE BY HONKING']={1214,428,581}, ['PUSH FORWARD WITH LESS LIFT']={0,480,575},
+    ['HONK TO NUDGE TRAFFIC ASIDE']={589,480,573}, ['TOSS CARS UP AND TO THE SIDE']={1176,480,573}, ['STOP PUSHING WHILE BRAKING']={0,532,565}, ['PUSH CARS FORWARD IN A LINE']={579,532,561},
+    ['TOTAL POINTS ACROSS DRIVES']={1154,532,556}, ['RESIZE MENU AND SCORE TEXT']={0,584,553}, ['ONLY PUSH REGULAR TRAFFIC']={567,584,541}, ['把提示移到顶部左侧，中央或右侧']={1122,584,540},
+    ['自动识别游戏语言，也可手动选择']={0,636,540}, ['PART TRAFFIC TO BOTH SIDES']={554,636,535}, ['CLOSE PASSES IN PASS MODE']={1103,636,527}, ['CHAINS BOOST THE NEXT HIT']={0,688,523},
+    ['BOUNCE UP WITH LESS PUSH']={537,688,520}, ['NUDGE SLOW TRAFFIC ASIDE']={1071,688,512}, ['HIDE EXTRA SCORE DETAILS']={0,740,499}, ['PICK A STYLE FOR EACH HIT']={513,740,491},
+    ['TOTAL CARS MOVED ASIDE']={1018,740,473}, ['关闭碰撞和得分动画，仍计分']={1505,740,468}, ['减少车流扫描，可能漏掉快车']={0,792,468}, ['只推常规车流，跳过可疑目标']={482,792,468},
+    ['首次腾空开始计时，切回街机']={964,792,468}, ['高速穿车模式的有效超车次数']={1446,792,468}, ['高速近距离超车得分，不推车']={0,844,468}, ['MOST CARS IN ONE CHAIN']={482,844,461},
+    ['TOTAL CONFIRMED LIFTS']={957,844,450}, ['BEST PASS CHAIN SCORE']={1421,844,444}, ['调整菜单和得分提示的大小']={1597,688,432}, ['LAUNCH CARS HIGHER']={0,896,399},
+    ['一次连续超车的最高得分']={413,896,396}, ['刹车或拉手刹时暂停推车']={823,896,396}, ['成功推离车道的车辆总数']={1233,896,396}, ['缩短提示，隐藏下档预告']={0,948,396},
+    ['连续得分提高下一击力度']={410,948,396}, ['鸣笛后成功让路的车辆数']={820,948,396}, ['允许推开无司机的车辆']={1644,636,360}, ['成功弹起车辆的总次数']={1643,896,360},
+    ['每次随机选择弹飞方式']={1230,948,360}, ['连续得分的最多车辆数']={1604,948,360}, ['单局挑战的最高得分']={1676,584,324}, ['历次驾驶的得分总和']={0,1000,324},
+    ['压低抬升，保留前推']={338,1000,324}, ['原地弹起，减少前冲']={676,1000,324}, ['向道路两侧分开车流']={1014,1000,324}, ['得分时触发限时效果']={1352,1000,324},
+    ['把前车向侧上方弹开']={1690,1000,324}, ['按喇叭才会推车让路']={0,1052,324}, ['接近前车时自动弹开']={338,1052,324}, ['隐藏技巧条也会计分']={676,1052,324},
+    ['靠近慢车时轻推让路']={1014,1052,324}, ['大幅增加抬升高度']={1724,532,288}, ['首次抬升开始计时']={1352,1052,288}, ['COUNTERFLOW']={1654,1052,279},
+    ['PERFORMANCE']={0,1104,272}, ['UNSTOPPABLE']={1763,480,266}, ['NEXT x10 +500']={286,1104,263}, ['沿车道向前推车']={563,1104,252},
+    ['NEXT x3 +100']={829,1104,241}, ['NEXT x5 +250']={1084,1104,241}, ['下档 x10 +500']={1339,1104,240}, ['下档 x3 +100']={1809,428,218},
+    ['下档 x5 +250']={1593,1104,218}, ['保龄球最高分']={0,1156,216}, ['有急事，借过']={230,1156,216}, ['请先开启模组']={460,1156,216},
+    ['BULLDOZER']={690,1156,215}, ['UPSTREAM']={1825,1104,198}, ['PRECISION']={919,1156,197}, ['LANGUAGE']={1130,1156,195},
+    ['保龄球挑战']={1339,1156,180}, ['停车场奇迹']={1533,1156,180}, ['城市清道夫']={1727,1156,180}, ['按喇叭开路']={0,1208,180},
+    ['穿车最高分']={194,1208,180}, ['超级保龄球']={388,1208,180}, ['道路清道夫']={582,1208,180}, ['COMPACT']={776,1208,177},
+    ['POSITION']={967,1208,177}, ['REWARDS']={1158,1208,177}, ['SKYWARD']={1349,1208,177}, ['BOWLING']={1540,1208,171},
+    ['SWEEPER']={1725,1208,171}, ['FINISHED']={0,1260,170}, ['RESULTS']={184,1260,164}, ['RANDOM']={362,1260,160},
+    ['ENGLISH']={536,1260,158}, ['CHINESE']={708,1260,157}, ['CUSTOM']={879,1260,156}, ['MAYHEM']={1049,1260,156},
+    ['NORMAL']={1879,844,155}, ['GRAVITY']={1219,1260,154}, ['DRIVING']={1387,1260,151}, ['CLASSIC']={1552,1260,150},
+    ['TRAFFIC']={1716,1260,149}, ['DOUBLE']={1879,1260,148}, ['WEAVER']={0,1312,148}, ['BANKED']={162,1312,147},
+    ['MOVING']={323,1312,147}, ['ROCKET']={484,1312,147}, ['SLALOM']={645,1312,147}, ['PARKED']={806,1312,145},
+    ['BADGES']={965,1312,144}, ['LEGEND']={1123,1312,144}, ['一举三得']={1281,1312,144}, ['一球开路']={1439,1312,144},
+    ['不可阻挡']={1597,1312,144}, ['严格筛选']={1755,1312,144}, ['低速霸王']={0,1364,144}, ['保存失败']={158,1364,144},
+    ['保龄高手']={316,1364,144}, ['停放空车']={474,1364,144}, ['写实重车']={632,1364,144}, ['刷新纪录']={790,1364,144},
+    ['刹车暂停']={948,1364,144}, ['双倍积分']={1106,1364,144}, ['失重街道']={1264,1364,144}, ['工作模式']={1422,1364,144},
+    ['左右横扫']={1580,1364,144}, ['左右穿针']={1738,1364,144}, ['幸运一击']={0,1416,144}, ['开始计分']={158,1416,144},
+    ['开路先锋']={316,1416,144}, ['弹飞方式']={474,1416,144}, ['性能优先']={632,1416,144}, ['成就解锁']={790,1416,144},
+    ['技巧入账']={948,1416,144}, ['技巧提示']={1106,1416,144}, ['挑战结算']={1264,1416,144}, ['接二连三']={1422,1416,144},
+    ['时速达到']={1580,1416,144}, ['智能让路']={1738,1416,144}, ['最长连锁']={0,1468,144}, ['本局结束']={158,1468,144},
+    ['极简界面']={316,1468,144}, ['极速清场']={474,1468,144}, ['横扫长街']={632,1468,144}, ['畅通无阻']={790,1468,144},
+    ['界面位置']={948,1468,144}, ['直冲云霄']={1106,1468,144}, ['确认让路']={1264,1468,144}, ['碰撞提示']={1422,1468,144},
+    ['穿梭高手']={1580,1468,144}, ['穿车入账']={1738,1468,144}, ['简体中文']={0,1520,144}, ['精准开路']={158,1520,144},
+    ['累计抬升']={316,1520,144}, ['累计积分']={474,1520,144}, ['跟随游戏']={632,1520,144}, ['车位腾空']={790,1520,144},
+    ['连击狂热']={948,1520,144}, ['逆流先锋']={1106,1520,144}, ['逆流而上']={1264,1520,144}, ['随机事件']={1422,1520,144},
+    ['顶部居中']={1580,1520,144}, ['高速穿车']={1738,1520,144}, ['高速超车']={0,1572,144}, ['鸣笛开路']={158,1572,144},
+    ['鸣笛让路']={316,1572,144}, ['ARCADE']={474,1572,143}, ['CENTER']={631,1572,143}, ['CAREER']={788,1572,141},
+    ['STREAK']={943,1572,141}, ['EVENTS']={1098,1572,140}, ['ENABLE']={1252,1572,139}, ['CLEARS']={1896,1364,138},
+    ['FRENZY']={1896,1416,138}, ['PASSES']={1896,1468,138}, ['STREET']={1896,1520,138}, ['POINTS']={1405,1572,137},
+    ['SPRING']={1556,1572,137}, ['COMBO']={1707,1572,135}, ['POWER']={1856,1572,132}, ['HONKS']={0,1624,130},
+    ['STRICT']={144,1624,130}, ['STRIKE']={288,1624,130}, ['TRIPLE']={432,1624,127}, ['MAKER']={573,1624,126},
+    ['ERROR']={713,1624,125}, ['SMART']={852,1624,125}, ['SWEEP']={1910,1208,124}, ['EMPTY']={991,1624,122},
+    ['SCORE']={1127,1624,122}, ['BADGE']={1913,1312,121}, ['BRAKE']={1263,1624,119}, ['LUCKY']={1396,1624,119},
+    ['PAPER']={1529,1624,118}, ['READY']={1661,1624,118}, ['HEAVY']={1793,1624,117}, ['LARGE']={0,1676,117},
+    ['START']={131,1676,117}, ['SPACE']={1918,376,116}, ['CLEAR']={262,1676,115}, ['CHAIN']={1921,1156,113},
+    ['RIGHT']={391,1676,113}, ['LEVEL']={1924,1624,109}, ['DRIVE']={518,1676,108}, ['保龄球']={640,1676,108},
+    ['已出击']={762,1676,108}, ['已让路']={884,1676,108}, ['已达成']={1006,1676,108}, ['推土机']={1128,1676,108},
+    ['未确认']={1250,1676,108}, ['秒挑战']={1372,1676,108}, ['自定义']={1494,1676,108}, ['让路中']={1616,1676,108},
+    ['SPLIT']={1928,792,103}, ['LIFTS']={1738,1676,100}, ['+100']={1941,324,87}, ['+150']={1947,1052,87},
+    ['+200']={1852,1676,87}, ['+250']={0,1728,87}, ['+300']={101,1728,87}, ['+350']={202,1728,87},
+    ['+400']={303,1728,87}, ['+500']={404,1728,87}, ['下档']={1953,1676,72}, ['关闭']={505,1728,72},
+    ['分海']={591,1728,72}, ['只读']={677,1728,72}, ['右上']={763,1728,72}, ['字号']={849,1728,72},
+    ['峰值']={935,1728,72}, ['左上']={1021,1728,72}, ['平均']={1107,1728,72}, ['开启']={1193,1728,72},
+    ['异常']={1279,1728,72}, ['弹簧']={1365,1728,72}, ['得分']={1451,1728,72}, ['成就']={1537,1728,72},
+    ['抬升']={1623,1728,72}, ['撞击']={1709,1728,72}, ['时速']={1795,1728,72}, ['更改']={1881,1728,72},
+    ['最佳']={0,1780,72}, ['最高']={86,1780,72}, ['标准']={172,1780,72}, ['档位']={258,1780,72},
+    ['毫秒']={344,1780,72}, ['火箭']={430,1780,72}, ['特大']={516,1780,72}, ['狂暴']={602,1780,72},
+    ['狂热']={688,1780,72}, ['生涯']={774,1780,72}, ['界面']={860,1780,72}, ['移动']={946,1780,72},
+    ['空车']={1032,1780,72}, ['纪录']={1118,1780,72}, ['纸片']={1204,1780,72}, ['经典']={1290,1780,72},
+    ['翻页']={1376,1780,72}, ['腾空']={1462,1780,72}, ['英文']={1548,1780,72}, ['街机']={1634,1780,72},
+    ['设置']={1720,1780,72}, ['语言']={1806,1780,72}, ['车辆']={1892,1780,72}, ['连击']={0,1832,72},
+    ['连锁']={86,1832,72}, ['选行']={172,1832,72}, ['随机']={258,1832,72}, ['驾驶']={344,1832,72},
+    ['分']={1987,740,36}, ['大']={1978,948,36}, ['秒']={1967,1728,36}, ['m']={1978,1780,35},
+    ['W']={430,1832,33}, ['M']={2002,1572,31}, ['O']={477,1832,28}, ['Q']={519,1832,28},
+    ['H']={561,1832,27}, ['N']={602,1832,27}, ['U']={643,1832,27}, ['D']={684,1832,26},
+    ['G']={724,1832,26}, ['K']={764,1832,25}, ['R']={803,1832,25}, ['B']={842,1832,24},
+    ['C']={880,1832,24}, ['P']={918,1832,24}, ['A']={956,1832,23}, ['S']={993,1832,23},
+    ['T']={1030,1832,23}, ['V']={1067,1832,23}, ['X']={1104,1832,23}, ['h']={1141,1832,23},
+    ['k']={1178,1832,23}, ['0']={1215,1832,22}, ['1']={1251,1832,22}, ['2']={1287,1832,22},
+    ['3']={1323,1832,22}, ['4']={1359,1832,22}, ['5']={1395,1832,22}, ['6']={1431,1832,22},
+    ['7']={1467,1832,22}, ['8']={1503,1832,22}, ['9']={1539,1832,22}, ['E']={1575,1832,22},
+    ['Y']={1611,1832,22}, ['+']={1647,1832,21}, ['F']={1682,1832,21}, ['J']={1717,1832,21},
+    ['L']={1752,1832,21}, ['Z']={1787,1832,21}, ['x']={1822,1832,21}, ['s']={2014,584,18},
+    ['r']={2017,896,17}, ['t']={2018,636,16}, ['-']={2017,1728,14}, ['/']={1857,1832,14},
+    ['\\']={1885,1832,14}, [',']={1913,1832,13}, ['.']={1940,1832,13}, [':']={1967,1832,13},
+    ['f']={1994,1832,13}, ['I']={2021,1832,12}, ['l']={0,1884,12}, ['i']={26,1884,11},
 }
 -- END HUD CUTS
 
@@ -407,7 +464,9 @@ local function makeHud(ui, s, log)
     local images=ui.draw_image and ui.push_clip_rect and ui.pop_clip_rect
     local ready, warned, failures, logged = false, false, 0, false
     local scale, cx, y, canDraw = 1, 0, 0, false
-    local function tr(zh,en) return if s.language=='en' then en else zh end
+    local function tr(zh,en)
+        return if s.language=='en' or (s.language=='auto' and s.autoLanguage=='en') then en else zh
+    end
     local function name(pair) return tr(pair[1],pair[2]) end
     local function feedback(key) return tr(FEEDBACK[key],key) end
     local function rect(x,top,w,h,color,alpha,radius)
@@ -438,10 +497,15 @@ local function makeHud(ui, s, log)
         if run then return run end
         run={width=0}
         local i=1
+        if GLYPHS[key] then
+            local cut=GLYPHS[key]
+            run={cut,0,width=cut[3]}
+            i=#value+1
+        end
         while i<=#value do
             local byte=string.byte(value,i)
             if byte==32 then
-                run.width+=16
+                run.width+=11
                 i+=1
             else
                 local token=value:sub(i,i)
@@ -471,8 +535,8 @@ local function makeHud(ui, s, log)
         local ax,ay=cx+x*scale,y+top*scale
         local anchor=align or 0.5
         if run and canDraw then
-            local k=scale*min(size/(if hero then 84 else 52),limit/run.width)
-            local pad,h=if hero then 18 else 10, if hero then 136 else 76
+            local k=scale*min(size/(if hero then 84 else 36),limit/run.width)
+            local pad,h=if hero then 18 else 7, if hero then 136 else 52
             local start=ax-run.width*k*anchor
             for i=1,#run,2 do
                 local cut=run[i]
@@ -481,7 +545,9 @@ local function makeHud(ui, s, log)
             if canDraw or (not ready and failures<30) then return end
         elseif run and not ready and failures<30 then return end
         -- Legacy or incomplete install. Keep the chosen language and retry the sheet next frame.
-        local width=(utf8.len(value) or #value)*8
+        -- VISE's sandbox does not expose the utf8 library.
+        local _,chars=string.gsub(value,'[^\128-\191]','')
+        local width=chars*8
         pcall(ui.draw_text,ax-width*anchor,ay-8,value,color[1],color[2],color[3],a)
     end
     local function panel(width,height,a)
@@ -504,7 +570,7 @@ local function makeHud(ui, s, log)
         local rows=pageRows(s)
         local footer=65+#rows*42
         local extra=(if s.challenge or s.resultsUntil>now then 40 else 0)+(if s.page==3 then 40 else 0)
-        panel(660,footer+extra+54,1)
+        panel(660,footer+extra+100,1)
         rect(-330,0,660,54,PINK,0.9,6)
         text(string.format('%d/%d    %s',s.page,#PAGES,name(PAGES[s.page])),-304,27,32,WHITE,1,285,0)
         local mode=feedback(status)..'   '..name(NAMES[s.drive])
@@ -512,7 +578,7 @@ local function makeHud(ui, s, log)
         text(mode,304,27,25,WHITE,1,317,1)
         for i,row in ipairs(rows) do
             local py=65+(i-1)*42
-            if i==s.menu and s.page<4 then
+            if i==s.menu then
                 rect(-318,py,636,41,WHITE,0.17,3)
                 rect(-318,py,5,41,GOLD,1,2)
             end
@@ -522,8 +588,13 @@ local function makeHud(ui, s, log)
             elseif s.page==5 then
                 value=if s.badges[i] then tr('已达成','DONE') else string.format('%d / %d',s.career[row[1]],row[4])
             else value=name(NAMES[s[row[1]]]) end
-            text(value,296,py+20,28,if i==s.menu and s.page<4 then GOLD else ICE,1,260,1)
+            text(value,296,py+20,28,if i==s.menu then GOLD else ICE,1,260,1)
         end
+        local key=rows[s.menu][1]
+        local help=HELP[if key=='drive' or key=='mode' then s[key] else key]
+        rect(-318,footer+6,636,44,ICE,0.09,4)
+        text(name(help),0,footer+28,25,ICE,1,598)
+        footer+=52
         if s.page==3 then
             local timing=if avg then string.format(tr('平均 %.3f 毫秒    峰值 %.3f 毫秒','AVG %.3f ms   PEAK %.3f ms'),avg,peak)
                 else tr('平均 --    峰值 --','AVG --  PEAK --')
@@ -538,9 +609,9 @@ local function makeHud(ui, s, log)
             text(string.format(tr('本局结束    %d 分','FINISHED    %d PTS'),s.score),0,footer+20,26,ICE,1,600)
             footer+=40
         end
-        local hint=if s.customKeys then tr('已自定义按键','CUSTOM KEYS') else
-            tr('Ctrl+F3 翻页   F3 下行   Shift+F3 更改   Ctrl+\\ 关闭','CTRL+F3 PAGE   F3 NEXT   SHIFT+F3 SET   CTRL+\\ EXIT')
-        text(hint,0,footer+26,23,GOLD,1,604)
+        local action=if s.page<4 then tr('4/6 更改','4/6 SET') else tr('只读','READ ONLY')
+        text(tr('8/2 选行    ','8/2 ROW    ')..action..tr('    7/9 翻页    0 关闭','    7/9 PAGE    0 EXIT'),
+            0,footer+23,23,GOLD,1,604)
     end
     local function results(now)
         local a=min(1,(s.resultsUntil-now)*3)
@@ -632,7 +703,7 @@ local function makeHud(ui, s, log)
         local run=shape(caption,false)
         local special=gain and (gain>=200 or count>=5) and not s.compact
         if special and run then
-            local bw=clamp(shape(label,false).width*0.53+76,206,380)
+            local bw=clamp(shape(label,false).width*0.75+76,206,380)
             local x=-(bw+89)/2
             local reveal=1-(1-enter)^3
             local ty=baseline-21+6*(1-reveal)
@@ -646,10 +717,10 @@ local function makeHud(ui, s, log)
             text('+'..tostring(gain),x+bw+44,ty+21,28,GOLD,a,75)
         elseif gain and run then
             local advance=shape(label,false).width
-            local step=min(size/52,476/run.width)
+            local step=min(size/36,476/run.width)
             local leftX=-run.width*step/2
-            text(label,leftX,baseline,step*52,WHITE,a,476,0)
-            text('+'..tostring(gain),leftX+(advance+32)*step,baseline,step*52,GOLD,a,476,0)
+            text(label,leftX,baseline,step*36,WHITE,a,476,0)
+            text('+'..tostring(gain),leftX+(advance+22)*step,baseline,step*36,GOLD,a,476,0)
         else
             text(caption,0,baseline,size,if bank then GOLD else WHITE,a,476)
         end
@@ -675,8 +746,9 @@ local function makeHud(ui, s, log)
         y=h*0.078
         if s.menu>0 then menu(now,status,avg,peak); return end
         if s.redraw then rebuild(level,status,preset,hint,hits,lifts,combo,best) end
-        local pass=s.drive=='pass' and status=='ON' and s.passUntil>0 and now<s.passUntil+BANK_TIME
-        local award=s.rewards and (s.expires>now or s.bankUntil>now)
+        local showHits=s.hitHud and s.wall>=s.quietUntil
+        local pass=showHits and s.drive=='pass' and status=='ON' and s.passUntil>0 and now<s.passUntil+BANK_TIME
+        local award=showHits and s.rewards and (s.expires>now or s.bankUntil>now)
         if award or pass then y=max(y,h*0.15-33*scale) end
         if s.resultsUntil>now then
             results(now)
@@ -688,6 +760,7 @@ local function makeHud(ui, s, log)
         end
         if s.challenge then strip(timer(now,status)) end
         if s.event then strip(name(EVENTS[s.event])..'    '..math.ceil(s.eventUntil-now)..tr(' 秒','s'),GOLD) end
+        if not showHits then return end
         if pass and now<s.passUntil then
             skill(s.passScore,min(5,s.passChain),tr('高速超车','PASS'),s.passGain,
                 string.format(tr('最佳 %d 分','BEST %d PTS'),s.career.run),s.passUntil-now,PASS_TIME,false)
@@ -721,6 +794,45 @@ function Plow.start(api, options): {[string]: any}
     local budgetTotal, budgetSamples, scanScale = 0, 0, 1
     local peak, total, samples, slow = 0, 0, 0, 0
     local summary, reportAt = {sent=0, verified=0}, 4
+    local hudPeak,savePeak,saves,gaps,lastGap=0,0,0,0,-2
+    local function flushCareer()
+        if not s.saveAt then return end
+        local start=clock and clock()
+        local values={}
+        for i,row in ipairs(PAGES[4][3]) do values[i]=tostring(s.career[row[1]]) end
+        local ok,saved=pcall(api.storage.set,'career_v1',table.concat(values,','))
+        s.unsaved=not ok or saved~=true
+        s.saveAt,s.dirtySince=nil,nil
+        if s.unsaved then
+            -- Retry without writing on every tick when the storage backend is down.
+            s.saveAt=s.wall+5
+        end
+        saves+=1
+        if start then savePeak=max(savePeak,(clock()-start)*1000) end
+    end
+    if api.on_unload then api.on_unload(flushCareer) end
+    -- GET_CURRENT_LANGUAGE can be an enum or a locale hash. Never call
+    -- game natives from on_hud, and leave explicit language overrides alone.
+    local chinese={[9]=true,[12]=true}
+    if api.joaat then
+        for _,tag in ipairs({'zh','zh-cn','zh_cn','zh-hans','zhs','chs','zh-tw','zh_tw','zh-hant','zht','cht','chinese','chinesesimp'}) do
+            chinese[api.joaat(tag)]=true
+        end
+    end
+    local nextLanguage=0
+    local function detectLanguage()
+        if s.language~='auto' or now<nextLanguage then return end
+        nextLanguage=now+1
+        if not api.native.available() then return end
+        local ok,id=pcall(api.native.call,'LOCALIZATION::GET_CURRENT_LANGUAGE','->u32')
+        if not ok or type(id)~='number' then return end
+        nextLanguage=now+5
+        if id==s.languageId then return end
+        s.languageId=id
+        s.autoLanguage=if chinese[id] then 'zh' else 'en'
+        s.redraw=true
+        api.log('[TrafficPlow] game_language='..id..' hud='..s.autoLanguage)
+    end
     local physics = nil
     s.redraw=true
     local schedule = {wake=0,paused=false}
@@ -759,6 +871,7 @@ function Plow.start(api, options): {[string]: any}
         if not ok then api.log('[TrafficPlow] native binding failed: ' .. tostring(fn)) end
     end
     local function save()
+        if not enabled then flushCareer() end
         notice, flash, s.redraw = 2.5, 0, true
         if enabled then
             if not physics then build() end
@@ -771,7 +884,7 @@ function Plow.start(api, options): {[string]: any}
         api.storage.set('enabled', enabled)
         api.storage.set('presetIndex', presetIndex)
     end
-    local function changeSetting()
+    local function changeSetting(direction)
         if s.page>=4 then return end
         local row=pageRows(s)[s.menu]
         local key,choices=row[1],row[4]
@@ -783,8 +896,9 @@ function Plow.start(api, options): {[string]: any}
             end
             setChallenge(s,not s.challenge)
         else
-            if choices then s[key]=choices[table.find(choices,s[key])%#choices+1]
+            if choices then s[key]=choices[(table.find(choices,s[key])-1+direction)%#choices+1]
             else s[key]=not s[key] end
+            if key=='language' then nextLanguage=0 end
             if key=='events' then s.event,s.nextEvent=nil,playTime end
             if key=='drive' then resetDrive() end
             api.storage.set(key,s[key])
@@ -801,6 +915,7 @@ function Plow.start(api, options): {[string]: any}
         if down('CTRL') then
             if not down('SHIFT') and pressed(keys.backslash) then
                 s.menu=if s.menu==0 then 1 else 0
+                if s.menu>0 then flushCareer() end
                 s.page,s.hornLeft=1,0
                 s.redraw,notice=true,2.5
             elseif s.menu>0 and pressed(keys.preset) then
@@ -809,7 +924,7 @@ function Plow.start(api, options): {[string]: any}
             return
         end
         if down('SHIFT') then
-            if s.menu>0 and pressed(keys.preset) then changeSetting() end
+            if s.menu>0 and pressed(keys.preset) then changeSetting(1) end
             return
         end
         if pressed(keys.backslash) or pressed(keys.toggle) then
@@ -817,7 +932,23 @@ function Plow.start(api, options): {[string]: any}
             if level==0 then level,presetIndex,enabled=DEFAULT_LEVEL,1,true
             else enabled=not enabled end
         elseif s.menu>0 then
-            if pressed(keys.preset) then s.menu=s.menu%#pageRows(s)+1; s.redraw=true end
+            -- Numeric keypad, its Num Lock off equivalents, and arrow cluster.
+            if pressed(0x60) or pressed(0x08) or pressed(0x2D) then
+                s.menu,notice=0,0
+            elseif pressed(0x67) or pressed(0x24) or pressed(0x21) then
+                s.page,s.menu=(s.page-2)%#PAGES+1,1
+            elseif pressed(0x69) or pressed(0x22) then
+                s.page,s.menu=s.page%#PAGES+1,1
+            elseif pressed(0x68) or pressed(0x26) then
+                s.menu=(s.menu-2)%#pageRows(s)+1
+            elseif pressed(0x62) or pressed(0x28) or pressed(keys.preset) then
+                s.menu=s.menu%#pageRows(s)+1
+            elseif pressed(0x64) or pressed(0x25) then
+                changeSetting(-1)
+            elseif pressed(0x66) or pressed(0x27) or pressed(0x65) or pressed(0x0D) or pressed(0x0C) then
+                changeSetting(1)
+            else return end
+            s.redraw=true
             return
         elseif enabled and (s.drive=='smart' or s.drive=='horn') and pressed(keys.horn) then
             s.hornLeft=if now-s.lastHorn<=0.38 then 2 else 1
@@ -865,6 +996,11 @@ function Plow.start(api, options): {[string]: any}
             if name ~= 'sent' and name ~= 'verified' then table.insert(parts,name..'='..count) end
         end
         api.log('[TrafficPlow] '..table.concat(parts,', '))
+        if clock and (saves>0 or gaps>0 or hudPeak>0) then
+            api.log(string.format('[TrafficPlow] hud_peak_ms=%.3f save_peak_ms=%.3f writes=%d gap120=%d hit_hud=%s utc=%s',
+                hudPeak,savePeak,saves,gaps,tostring(s.hitHud),tostring(if api.time.now then api.time.now() else '-')))
+        end
+        hudPeak,savePeak,saves,gaps=0,0,0,0
         table.clear(summary)
         summary.sent, summary.verified, reportAt = 0, 0, now+8
     end
@@ -872,7 +1008,16 @@ function Plow.start(api, options): {[string]: any}
     api.on_tick(function(dt)
         local step = max(0, tonumber(dt) or 0.016)
         now += step
+        s.wall=now
         controls()
+        detectLanguage()
+        if s.saveAt and now>=s.saveAt then flushCareer() end
+        if step>0.12 then
+            gaps+=1
+            -- Do not add animated collision overlays during a long-frame burst.
+            if now-lastGap<=1 then s.quietUntil=now+1 end
+            lastGap=now
+        end
         if notice > 0 then notice -= step end
         if flash > 0 then
             flash -= step
@@ -929,13 +1074,19 @@ function Plow.start(api, options): {[string]: any}
     end)
 
     api.ui.on_hud(function()
+        local showHits=s.hitHud and now>=s.quietUntil
+        if not showHits and s.menu==0 and not s.challenge and not s.event and s.resultsUntil<=playTime then
+            if notice<=0 or now<s.quietUntil then return end
+        end
         if s.menu==0 and notice<=0 and flash<=0 and combo==0 and not s.challenge and not s.event
             and (not enabled or s.drive~='pass' or s.passUntil==0 or playTime>=s.passUntil+BANK_TIME)
             and s.resultsUntil<=playTime and (not s.rewards or (s.badgeUntil<=playTime and s.expires<=playTime and s.bankUntil<=playTime)) then return end
         local status=if not physics then 'ERROR' elseif enabled then 'ON' else 'OFF'
-        local hint=if flash>0 then feedback elseif s.customKeys then '' else 'CTRL+\\'
-        render(playTime,level,status,preset(),hint,hits,lifts,combo,maxCombo,
-            if sessionSamples>0 then sessionTotal/sessionSamples else nil,sessionPeak,notice,flash)
+        local hint=if showHits and flash>0 then feedback elseif s.customKeys then '' else 'CTRL+\\'
+        local start=clock and clock()
+        render(playTime,level,status,preset(),hint,hits,lifts,if showHits then combo else 0,maxCombo,
+            if sessionSamples>0 then sessionTotal/sessionSamples else nil,sessionPeak,notice,if showHits then flash else 0)
+        if start then hudPeak=max(hudPeak,(clock()-start)*1000) end
     end)
     api.log(string.format('[TrafficPlow] %s ready; enabled=%s level=%d preset=%s mode=%s',Plow.VERSION,tostring(enabled),level,preset().id,s.mode))
     return s
