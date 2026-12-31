@@ -1,4 +1,5 @@
 local plow = require("../scripts/lib/traffic_plow_core")
+local font = require("../scripts/lib/traffic_plow_font")
 assert(plow.preset_level('paper') == 3 and plow.preset_level('bulldozer') == 6 and plow.preset_level('mayhem') == 10)
 assert(plow.combo_after_timeout(3, 1, 2.9) == 3 and plow.combo_after_timeout(3, 1, 3) == 0)
 local last, lastKick = 0, 0
@@ -121,11 +122,12 @@ local function run(s, expected)
         if n == 'VEHICLE::IS_VEHICLE_ON_ALL_WHEELS' then return not s.offroad and not (s.bump and h=='ours') and not (s.tilt and frame==1) end
         if n == 'ENTITY::GET_ENTITY_MODEL' then
             if h=='target' then models+=1 end
-            assert(sig=='h->u64'); return '0xFFFF000000001234'
+            assert(sig=='h->u64'); return if h=='ours' then '0xFFFF000000001235' else '0xFFFF000000001234'
         end
         if n:find('VEHICLE::IS_THIS_MODEL_A_',1,true) then
-            assert(sig=='u64->b' and h=='0xFFFF000000001234')
-            return s.bike and n=='VEHICLE::IS_THIS_MODEL_A_BIKE' or false
+            assert(sig=='u64->b' and (h=='0xFFFF000000001234' or h=='0xFFFF000000001235'))
+            if h=='0xFFFF000000001234' then s.classChecks=(s.classChecks or 0)+1 end
+            return (s.bike or (s.targetBike and h=='0xFFFF000000001234')) and n=='VEHICLE::IS_THIS_MODEL_A_BIKE' or false
         end
         if n == 'ENTITY::IS_ENTITY_IN_AIR' then return h==s.air end
         if n == 'ENTITY::IS_ENTITY_ATTACHED' then return s.attached == true end
@@ -176,14 +178,16 @@ local function run(s, expected)
     end
     local memory={read=read}
     local config=table.clone(s.options or {})
+    if s.atlas and s.atlas.canvas_create then config.font=s.font or font end
     -- Exercise the English captions in legacy cases and the actual shipped default separately.
     if not s.zh and not config.language and not storage.language then config.language='en' end
     local unload
     local session=plow.start({time=if s.noTimer then nil else {clock=clock,now=function() return 1234 end},
-        on_unload=function(f) unload=f end,joaat=function(tag) return if tag=='zh-cn' then 123456 else 654321 end,
+        on_unload=function(f) unload=f end,perf=s.perf,joaat=function(tag) return if tag=='zh-cn' then 123456 else 654321 end,
         memory=if s.noMemory then nil else memory,native={available=available,
         handle_valid=function(h) return #h==16 and h~=handle('') and h~=handle('stale') end,call=call},
         storage={get=function(k) return storage[k] end,set=function(k,v)
+            if s.reject and s.reject(k,frame) then return false end
             if k=='career_v1' then
                 s.careerWrites=(s.careerWrites or 0)+1
                 if s.storageError then return false end
@@ -194,7 +198,10 @@ local function run(s, expected)
         end},
         input={just_pressed=function(k) return key==k end,is_down=isDown},on_tick=function(f) tick=f end,
         ui={on_hud=function(f) hud=f end,viewport_size=function() return s.width or 1920,s.height or 1080 end,
+            canvas_create=s.atlas and s.atlas.canvas_create,canvas_update=s.atlas and s.atlas.canvas_update,
+            canvas_draw=s.atlas and s.atlas.canvas_draw,canvas_destroy=s.atlas and s.atlas.canvas_destroy,
             draw_image=s.atlas and s.atlas.draw_image,
+            draw_text_px=s.atlas and s.atlas.draw_text_px,
             push_clip_rect=s.atlas and s.atlas.push_clip_rect,
             pop_clip_rect=s.atlas and s.atlas.pop_clip_rect,
             draw_rect=if s.atlas then s.atlas.draw_rect else function() end,draw_text=function(_,_,text,r,g,b)
@@ -205,7 +212,11 @@ local function run(s, expected)
                 table.insert(labels,text)
                 return true
             end},
-        log=function(t) table.insert(logs,t); if t:find('error') or t:find('failed') then errors+=1;print(t) end end},config)
+        log=function(t)
+            if s.checkLog then s.checkLog(t,frame) end
+            table.insert(logs,t)
+            if t:find('error') or t:find('failed') then errors+=1;print(t) end
+        end},config)
     for i=1,(s.frames or 2) do
         key=if s.keys then s.keys[i] elseif i==1 then s.key else nil
         frame=i
@@ -216,10 +227,10 @@ local function run(s, expected)
         countdownColor=nil
         tick(if s.steps and s.steps[i] then s.steps[i] elseif i==(s.gapAt or 2) then s.dt or 1/60 else 1/60)
         if s.atlas then s.atlas.beginFrame(i) end
-        hud()
+        if not s.hidden or not s.hidden(frame) then hud() end
         if s.atlas then
             s.atlas.endFrame(i)
-            assert(#labels<firstLabel, 'unexpected native text fallback: '..tostring(labels[firstLabel]))
+            if not s.fallbackText then assert(#labels<firstLabel, 'unexpected native text fallback: '..tostring(labels[firstLabel])) end
         end
         if s.countdown and s.countdown[i] then assert(countdownColor==s.countdown[i],'countdown at frame '..i) end
         assert(candidates<=8 and details<=3 and writes<=1, 'scan budget exceeded')
@@ -254,7 +265,7 @@ local function run(s, expected)
     end
     if s.noGap then assert(not table.concat(logs):find('paused/gap',1,true),'scheduled sleep counted as a gap') end
     if s.readback then
-        assert(table.concat(logs):find('verified') and session.total>0, 'missing verified lift')
+        assert(session.total>0, 'missing verified lift')
     end
     if s.label then
         local found=false
@@ -711,26 +722,39 @@ run({options=pass,keys={220,114,114},modifiers={[1]='CTRL',[3]='SHIFT'},frames=3
     speed=0,session={drive='arcade',challenge=true}},0)
 -- Exercise the production image path. A text API that accepts unsupported
 -- characters must never get any labels on a complete install.
-local function capture(width,height,fail)
+local function capture(width,height,fail,canvas,nativeText)
     local clip,draws,rects,lastFrame={}, {}, {}, 0
-    local atlas={frames={}}
+    local messages={}
+    local atlas={frames={},png=0,created=0,uploads=0,canvas=0,destroyed=0,clips=0,bytes=0}
     function atlas.beginFrame(i)
         lastFrame=i
-        draws,rects={},{}
+        draws,rects,messages={},{},{}
         clip=nil
+    end
+    if nativeText then
+        function atlas.draw_text_px(x,y,value: string,px,r,g,b,a,weight,align)
+            if fail=='nativeError' then error('lost overlay') end
+            if fail=='nativeFalse' then return false end
+            assert(not clip and value:match('^[ -~]+$') and #value>0 and px>0 and weight==2 and align==1)
+            assert(x>=0 and x<=width and y>=0 and y+px<=height and a>=0 and a<=1)
+            table.insert(messages,value)
+            return true
+        end
     end
     function atlas.draw_rect(x,y,w,h,r,g,b,a,radius)
         assert(x>=0 and x+w<=width and y>=0 and y+h<=height and a>=0 and a<=1,'panel outside viewport')
         table.insert(rects,{x,y,w,h,r,g,b,a,radius})
     end
     function atlas.push_clip_rect(x,y,w,h)
+        atlas.clips+=1
         assert(not clip and w>0 and h>0,'nested or empty clip')
         assert(x>=0 and x+w<=width and y>=0 and y+h<=height,'sprite outside viewport')
         clip={x,y,w,h}
     end
     function atlas.draw_image(path,x,y,w,h,r,g,b,a)
+        atlas.png+=1
         assert(clip and path=='traffic_plow/hud.png' and w==h and a>=0 and a<=1)
-        if fail and lastFrame==1 then
+        if (fail=='throw' or fail=='false') and lastFrame==1 then
             if fail=='throw' then error('texture not resident') end
             return false
         end
@@ -741,14 +765,193 @@ local function capture(width,height,fail)
         table.insert(draws,{u,v,sw,sh,clip[1],clip[2],clip[3],clip[4],r,g,b,a})
         return true
     end
+    if canvas then
+        local cw,ch
+        function atlas.canvas_create(w,h)
+            atlas.created+=1
+            assert(w<=1024 and h<=1024 and w>0 and h>0)
+            cw,ch=w,h
+            if fail=='create' then return nil end
+            return 7
+        end
+        function atlas.canvas_update(id,pixels)
+            atlas.uploads+=1
+            atlas.bytes+=buffer.len(pixels)
+            assert(id==7 and buffer.len(pixels)==cw*ch*4 and not clip)
+            if fail=='update' or (fail=='cold' and atlas.uploads==1) then return false end
+            atlas.pixels=pixels
+            return true
+        end
+        function atlas.canvas_draw(id,x,y,w,h,r,g,b,a)
+            assert(id==7 and atlas.pixels and clip and a>=0 and a<=1 and atlas.destroyed<atlas.created)
+            atlas.canvas+=1
+            if fail=='draw' and atlas.canvas==2 then error('lost canvas') end
+            local u,v=math.round((clip[1]-x)*cw/w),math.round((clip[2]-y)*ch/h)
+            local sw,sh=math.round(clip[3]*cw/w),math.round(clip[4]*ch/h)
+            assert(u>=1 and v>=1 and u+sw<=cw-1 and v+sh<=ch-1)
+            table.insert(draws,{u,v,sw,sh,clip[1],clip[2],clip[3],clip[4],r,g,b,a})
+            return true
+        end
+        function atlas.canvas_destroy(id)
+            assert(id==7 and atlas.destroyed<atlas.created)
+            atlas.pixels=nil
+            atlas.destroyed+=1
+            return true
+        end
+    end
     function atlas.pop_clip_rect() assert(clip); clip=nil end
     function atlas.endFrame(i)
         assert(not clip,'unbalanced clip stack')
-        atlas.frames[i]={draws=draws,rects=rects}
+        atlas.frames[i]={draws=draws,rects=rects,messages=messages,bytes=atlas.bytes}
     end
     return atlas
 end
 local function empty(text) assert(text=='','stale HUD: '..text) end
+-- The production fast path is distinct from older hosts without draw_text_px.
+-- Warm up the startup card and then drive through three targets.
+local function afterStartup(frame)
+    return 0,if frame>=381 and frame<=396 then 4.5 else 18,0
+end
+for _,lang in ipairs({'zh','en'}) do
+    local screen=capture(2560,1440,nil,true,true)
+    local burst={width=2560,height=1440,atlas=screen,frames=640,level=5,options={language=lang},
+        fleet={0,0,0},readback=true,track=afterStartup,session={points=400,total=3,topChain=3},
+        checkLog=function(_,frame) assert(frame<381 or frame>398,'synchronous log during lift') end,
+        unload=true,log='impact_uploads=0'}
+    local _,_,throws=run(burst,3)
+    assert(burst.classChecks==5 and burst.careerWrites==1)
+    local thirdLift=throws[3][4]+1
+    assert(screen.frames[380].bytes==2097152 and screen.bytes==2097152 and screen.png==0)
+    for f=throws[1][4],thirdLift+12 do
+        assert(#screen.frames[f].draws==0,'texture drawn inside burst')
+    end
+    assert(screen.frames[thirdLift].messages[1]=='400  x3.0   +200')
+    assert(#screen.frames[thirdLift+22].draws==1 and #screen.frames[thirdLift+50].draws==2)
+    assert(screen.frames[thirdLift+135].messages[1]=='400  x3.0')
+    assert(#screen.frames[640].messages==0 and #screen.frames[640].draws==0)
+    local hidden=capture(1920,1080,nil,true,true)
+    run({atlas=hidden,options={language=lang,hitHud=false},keys={96,96},frames=640,
+        fleet={0,0,0},readback=true,track=afterStartup,session={points=400,total=3}},3)
+    for f=380,640 do
+        local view=hidden.frames[f]
+        assert(#view.messages+#view.rects+#view.draws==0)
+    end
+    local crowded=capture(1920,1080,nil,true,true)
+    local ten={level=5,atlas=crowded,frames=680,options={language=lang,challenge=true,events=true},
+        fleet=table.create(10,0),readback=true,session={total=10,unique=10,topChain=10},
+        track=function(f) return 0,if f>=381 and f<=431 then 4.5 else 18,0 end}
+    local _,_,_,roundState=run(ten,10)
+    assert(roundState.badges[2] and roundState.points==roundState.score and ten.careerWrites==1)
+    assert(crowded.bytes==crowded.frames[380].bytes and crowded.png==0,'timer, event or badge upload')
+    local badge=crowded.frames[430].messages
+    assert(badge[1]:find('PTS    x10',1,true) and badge[3]:find('x10.0',1,true))
+    local menu=capture(1920,1080,nil,true,true)
+    run({atlas=menu,speed=0,enabled=false,frames=3610,keys={96,[3610]=96},
+        options={language=lang},steps={[5]=0.22,[6]=0.4},unload=true},0)
+    assert(menu.uploads==1 and menu.destroyed==1 and menu.png==0)
+    assert(#menu.frames[3609].draws==14 and #menu.frames[3610].draws==0)
+end
+for _,failure in ipairs({'create','cold','draw'}) do
+    local lost=capture(1920,1080,failure,true,true)
+    run({atlas=lost,frames=640,fleet={0,0,0},track=afterStartup,readback=true,session={points=400},
+        checkLog=function(_,i) assert(i<381 or i>398) end},3)
+    assert(lost.frames[401].messages[1]=='400  x3.0   +200')
+    assert(lost.frames[380].bytes==lost.bytes and #lost.frames[401].draws==0)
+end
+local immediate=capture(1920,1080,nil,true,true)
+run({atlas=immediate,fleet={0,0,0},readback=true,frames=60,session={points=400}},3)
+assert(immediate.uploads==0 and immediate.png==0 and immediate.frames[20].messages[1]=='400  x3.0   +200')
+local peakOnly=capture(1920,1080,nil,true,true)
+run({atlas=peakOnly,options={performance=true},speed=25,readback=true,despawn=2,frames=240},1)
+assert(peakOnly.frames[65].messages[1]=='100  x1.0   +100' and #peakOnly.frames[65].draws==0)
+local longGap=capture(1920,1080,nil,true,true)
+run({atlas=longGap,frames=640,readback=true,track=afterStartup,fleet={0,0,0},steps={[416]=0.06},
+    session={points=400},log='impact_uploads=0',unload=true},3)
+assert(#longGap.frames[423].messages==1 and #longGap.frames[423].draws==0 and #longGap.frames[478].draws>0)
+local switchView=capture(1920,1080,nil,true,true)
+local switchKeys={96,105,105,104,104}
+for i=6,40 do switchKeys[i]=102 end
+switchKeys[41]=96
+run({zh=true,atlas=switchView,frames=640,keys=switchKeys,fleet={0,0,0},track=afterStartup,
+    readback=true,session={points=400,language='en',menu=0}},3)
+assert(switchView.uploads<=10 and switchView.png==0,'switching languages evicted menu text')
+assert(switchView.frames[380].bytes==switchView.bytes and #switchView.frames[445].draws==2)
+local live=capture(1920,1080,nil,true,true)
+run({atlas=live,frames=700,options={challenge=true},keys={96,105,105},fleet={0,0,0},
+    track=afterStartup,readback=true,session={points=400,score=400,menu=1}},3)
+assert(live.frames[380].bytes==live.bytes and live.png==0)
+assert(live.frames[610].messages[3]:find('400 PTS    x3',1,true))
+for _,size in ipairs({{800,600},{1920,1080},{3840,2160}}) do
+    local w,h=unpack(size)
+    for _,pos in ipairs({'center','left','right'}) do
+        local screen=capture(w,h,nil,true,true)
+        run({width=w,height=h,zh=true,atlas=screen,frames=640,options={textSize='extra',position=pos},
+            fleet={0,0,0},track=afterStartup,readback=true,session={points=400},keys={[455]=113}},3)
+        assert(screen.frames[410].messages[1]=='400  x3.0   +200')
+        assert(#screen.frames[456].draws==7 and #screen.frames[456].messages==0)
+    end
+end
+run({targetBike=true,frames=120},0)
+for _,fail in ipairs({'nativeError','nativeFalse'}) do
+    local broken=capture(1920,1080,fail,true,true)
+    run({atlas=broken,frames=10,readback=true,despawn=2,fallbackText=true,hud={[2]='100  x1.0   +100'}},1)
+end
+local profileCalls=0
+local perf={stats=function()
+    profileCalls+=1
+    return {total_avg_ms=0.4,total_max_ms=12,scripts={
+        {name='other.luau',avg_ms=0.3,max_ms=10},
+        {name='scripts\\traffic_plow.luau',avg_ms=0.1,max_ms=2}}}
+end}
+local paused=capture(1920,1080,nil,true,true)
+local post=false
+run({atlas=paused,perf=perf,frames=265,readback=true,despawn=2,steps={[3]=0.17},
+    log='self_avg_ms=0.100 self_max_ms=2.000 all_avg_ms=0.400 all_max_ms=12.000',
+    checkLog=function(t) if t:find('post50=1 post_max_ms=170.0',1,true) then post=true end end},1)
+assert(post and profileCalls==1 and #paused.frames[4].messages==1 and #paused.frames[4].draws==0)
+run({perf={stats=function() error('not available') end},frames=260,readback=true,despawn=2,
+    log='sent=1 verified=1',session={points=100}},1)
+local failing={readback=true,frames=325,storageError=true}
+run(failing,5)
+assert(failing.careerWrites==1,'an extra hit bypassed retry backoff')
+-- A status notice never owns input. Only an explicit menu command opens settings.
+local savedOff={enabled=false,level=5}
+run({frames=3610,storage=savedOff,keys={96,105,98,[3603]=102,[3604]=96,[3605]=102,[3606]=40,[3607]=13},
+    steps={[5]=0.19,[6]=0.3},hud={[1]='1/5',[6]='BRAKE',[3602]='STOP PUSHING',[3603]='OFF'},
+    inspect={[3604]=empty,[3607]=empty},log='menu=closed page=2 row=2 enabled=false',
+    session={menu=0,brake=false,drive='arcade'},checks=0,calls=0},0)
+assert(savedOff.enabled==false and savedOff.level==5 and savedOff.brake==false)
+run({storage=savedOff,keys={96},hud={'MODE'},session={menu=1,brake=false},log='menu=open'},0)
+run({speed=0,keys={96,105,98,113,220,96},frames=6,hud={[4]='OFF',[5]='ON'},
+    inspect={[4]=function(_,s) assert(s.menu==2 and s.page==2) end,[6]=empty}},0)
+run({speed=0,keys={96,220,96},frames=3,modifiers={[2]='CTRL'},hud={[1]='MODE',[3]='MODE'},inspect={[2]=empty}},0)
+run({speed=0,keys={96,96,96,45,8},frames=5,modifiers={'ALT','CTRL','SHIFT'},session={menu=0}},0)
+run({speed=0,keys={96,118,8},options={keys={menu=118}},frames=3,
+    hud={[1]='CTRL+\\',[2]='BACKSPACE'},inspect={[3]=empty}},0)
+run({speed=0,options={keys={menu=0,backslash=0}},keys={96,220},absent={'MENU','CTRL'},session={menu=0}},0)
+run({speed=0,keys={113},frames=500,hidden=function(i) return i<80 end,steps={[1]=9,[82]=0.4,[83]=0.8},
+    hud={[80]='NUM 0  MENU',[83]='OFF',[410]='OFF'},inspect={[470]=empty}},0)
+run({zh=true,speed=0,keys={221},frames=390,hud={[320]='小键盘0 设置'},inspect={[390]=empty}},0)
+run({readback=true,frames=500,keys={[3]=113},hud={[460]='HITS 1'},inspect={[495]=empty}},1)
+local retryOption={enabled=false}
+run({frames=310,storage=retryOption,keys={96,102},reject=function(k,i) return k=='mode' and i<100 end,
+    hud={[2]='SAVE ERROR'},inspect={[309]=function(t) assert(not t:find('SAVE ERROR',1,true)) end}},0)
+assert(retryOption.mode=='rocket')
+run({speed=0,frames=310,keys={96,102,102},storage=retryOption,
+    reject=function(k,i) if k=='mode' and i==2 then error('storage down') end end,
+    hud={[2]='SAVE ERROR',[3]='PART TRAFFIC'},session={settingError=false}},0)
+assert(retryOption.mode=='split')
+local unchanged={level=5,enabled=true,presetIndex=0}
+local writes={}
+run({storage=unchanged,frames=315,keys={113},reject=function(k,f)
+    table.insert(writes,k)
+    return f<200
+end,hud={[1]='SAVE ERROR',[310]='NUM 0  MENU'},session={settingError=false}},0)
+assert(table.concat(writes,',')=='enabled,enabled' and unchanged.enabled==false)
+run({zh=true,keys={96,105,105,104,104,102,102,96},frames=8,speed=0,storage={language='en'},
+    hud={[5]='ENGLISH',[6]='跟随游戏',[7]='简体中文'},inspect={[8]=empty},session={menu=0}},0)
+run({zh=true,keys={96},frames=12,steps=table.create(12,0.5),options={hitHud=false},
+    enabled=false,hud={[1]='弹飞方式',[12]='弹飞方式'},session={menu=1}},0)
 -- Num Lock on and off, arrow cluster, page wrap in both directions, and read-only rows.
 local padSettings={}
 run({speed=0,storage=padSettings,frames=12,keys={220,104,98,100,102,105,101,105,104,102,103,96},
@@ -792,14 +995,14 @@ retrySave.inspect={[80]=function(_,state) assert(state.unsaved);retrySave.storag
 run(retrySave,1)
 assert(retrySave.careerWrites==2 and retrySave.storage.career_v1)
 local quiet=capture(1920,1080)
-run({atlas=quiet,frames=230,readback=true,despawn=2,options={hitHud=false},session={points=100},
-    log='readback=verified'},1)
-for i=153,230 do assert(#quiet.frames[i].draws==0 and #quiet.frames[i].rects==0) end
+run({atlas=quiet,frames=230,readback=true,despawn=2,keys={[3]=96,[4]=96},options={hitHud=false},session={points=100},
+    unload=true,log='sent=1 verified=1'},1)
+for i=4,230 do assert(#quiet.frames[i].draws==0 and #quiet.frames[i].rects==0) end
 run({readback=true,despawn=2,frames=250,steps={[5]=0.18,[6]=0.15},hud={[4]='ROAD SWEEPER',[70]='ROAD SWEEPER'},
     inspect={[6]=empty,[30]=empty},log='writes=1 gap120=2 hit_hud=true utc=1234'},1)
 run({readback=true,despawn=2,frames=15,steps={[5]=0.18,[6]=0.15},keys={[8]=220},modifiers={[8]='CTRL'},
     hud={[8]='ARCADE'},session={points=100}},1)
-run({zh=true,speed=0,frames=160,hud={[1]='开路先锋',[145]='档位'},inspect={[160]=empty},
+run({zh=true,speed=0,frames=375,hud={[1]='开路先锋',[330]='档位'},inspect={[375]=empty},
     absent={'PLOW','LEVEL','AVG','PEAK','CLASSIC','CUSTOM'},session={textSize='large',language='auto',autoLanguage='zh'}},0)
 run({zh=true,readback=true,despawn=2,frames=230,hud={[2]='道路清道夫',[121]='道路清道夫',[122]='技巧入账',[208]='技巧入账'},
     inspect={[225]=empty},absent={'PLOW','CLASSIC','COMBO','NEXT','CHAIN','LIFT','AVG','??'}},1)
@@ -807,11 +1010,11 @@ local storedHud={}
 local pageKeys={220,114,114,114,114,114,114,114,220}
 local pageMods={'CTRL','CTRL','CTRL',nil,nil,'SHIFT',nil,'SHIFT','CTRL'}
 run({zh=true,speed=0,storage=storedHud,frames=9,keys=pageKeys,modifiers=pageMods,
-    hud={'弹飞方式','工作模式','界面位置','字号','大','特大','语言','简体中文','开路先锋'}},0)
+    hud={'弹飞方式','工作模式','界面位置','字号','大','特大','语言','简体中文'},inspect={[9]=empty}},0)
 assert(storedHud.language=='zh' and storedHud.textSize=='extra')
 run({zh=true,speed=0,storage=storedHud,frames=9,keys=pageKeys,modifiers=pageMods,
-    hud={'弹飞方式','工作模式','界面位置','字号','特大','标准','语言','ENGLISH','TRAFFIC PLOW'},
-    inspect={[8]=function(t) assert(not t:find('界面',1,true)) end}},0)
+    hud={'弹飞方式','工作模式','界面位置','字号','特大','标准','语言','ENGLISH'},
+    inspect={[8]=function(t) assert(not t:find('界面',1,true)) end,[9]=empty}},0)
 assert(storedHud.language=='en' and storedHud.textSize=='normal')
 for _,fault in ipairs({'false','throw'}) do
     local retry=capture(1920,1080,fault)
@@ -842,6 +1045,28 @@ for _,lang in ipairs({'zh','en'}) do
     end
     run({atlas=capture(1280,720),width=1280,height=720,frames=#keys,speed=0,options={language=lang,textSize='extra'},
         keys=keys,modifiers={'CTRL'}},0)
+    local fast=capture(1280,720,nil,true)
+    run({atlas=fast,width=1280,height=720,frames=#keys,speed=0,options={language=lang,textSize='extra'},
+        keys=keys,modifiers={'CTRL'},unload=true},0)
+    assert(fast.created==1 and fast.destroyed==1 and fast.png==0 and fast.canvas==fast.clips and fast.uploads<#keys)
+    for _,f in ipairs(fast.frames) do assert(#f.draws>=14 and #f.draws<=21) end
+    local idle=capture(1920,1080,nil,true)
+    run({atlas=idle,enabled=false,frames=3605,keys={96},options={language=lang},unload=true,
+        log='HUD canvas accepted'},0)
+    assert(idle.png==0 and idle.uploads==1 and idle.destroyed==1 and idle.canvas==14*3605)
+    local large=capture(1920,1080,nil,true)
+    run({atlas=large,storage={career_v1=string.rep('999999999999999,',8)},speed=0,
+        options={language=lang},frames=5,keys={96,103,103,98,104}},0)
+    assert(large.png==0 and #large.frames[5].draws==20)
+    local active=capture(1920,1080,nil,true)
+    run({atlas=active,frames=240,fleet={0,0,0},readback=true,options={language=lang},
+        track=function(f) return 0,if f<=14 then 4.5 else 70,0 end,session={points=400}},3)
+    assert(active.png==0 and active.canvas<=1050 and active.uploads<=8 and active.clips==active.canvas)
+    assert(#active.frames[35].draws==5 and #active.frames[240].draws==0)
+    local long=capture(1920,1080,nil,true)
+    run({atlas=long,frames=3970,despawn=2,readback=true,options={language=lang,challenge=true,events=true},
+        keys={[12]=96,[13]=105,[14]=105,[3610]=96},session={points=100,best=100},unload=true},1)
+    assert(long.png==0 and long.uploads<80 and long.destroyed==1)
     local sheet=capture(1920,1080)
     run({atlas=sheet,frames=18,fleet={0,0,0},readback=true,options={language=lang},
         session={chainPoints=400,chain=3}},3)
@@ -852,17 +1077,34 @@ for _,lang in ipairs({'zh','en'}) do
     assert(#sheet.frames[265].draws>0 and #sheet.frames[370].draws==0)
     run({atlas=sheet,frames=5,keys={[3]=113},readback=true,options={language=lang}},1)
 end
+for _,failure in ipairs({'create','update','draw','font'}) do
+    local fallback=capture(1920,1080,failure,true)
+    run({atlas=fallback,zh=true,speed=0,keys={96},frames=3,unload=true,
+        font=if failure=='font' then {} else nil,log='using PNG'},0)
+    assert(fallback.png>0 and fallback.created==1 and fallback.destroyed==(if failure=='create' then 0 else 1))
+    assert(#fallback.frames[1].draws>=14 and #fallback.frames[2].draws>0)
+end
+local cold=capture(1920,1080,'cold',true)
+run({atlas=cold,speed=0,frames=270,keys={96},unload=true,log='canvas_batch_ms='},0)
+assert(cold.uploads==2 and cold.created==2 and cold.destroyed==2 and cold.png>0 and cold.canvas>0)
+assert(#cold.frames[270].draws==14)
+local noSlot=capture(1920,1080,'update',true)
+run({atlas=noSlot,speed=0,frames=450,keys={96},unload=true},0)
+assert(noSlot.created==3 and noSlot.destroyed==3 and noSlot.canvas==0 and #noSlot.frames[450].draws>0)
 for _,screen in ipairs({{800,600},{1280,720},{1920,1080},{2560,1440},{3440,1440},{3840,2160}}) do
     local w,h=screen[1],screen[2]
     for _,lang in ipairs({'zh','en'}) do
         for _,pos in ipairs({'center','left','right'}) do
-            local sheet=capture(w,h)
-            run({atlas=sheet,width=w,height=h,frames=9,readback=true,options={textSize='extra',language=lang,
-                challenge=true,events=true,position=pos},keys={[3]=220,[4]=114,[5]=114,[6]=114,[7]=114,[8]=220},
-                modifier='CTRL'},1)
-            for i=1,9 do assert(#sheet.frames[i].draws>0) end
-            local first=sheet.frames[1].rects[1]
-            if pos=='center' then assert(math.abs(first[1]+first[3]/2-w/2)<1) end
+            for _,canvas in ipairs({false,true}) do
+                local sheet=capture(w,h,nil,canvas)
+                run({atlas=sheet,width=w,height=h,frames=9,readback=true,options={textSize='extra',language=lang,
+                    challenge=true,events=true,position=pos},keys={[3]=220,[4]=114,[5]=114,[6]=114,[7]=114,[8]=220},
+                    modifier='CTRL'},1)
+                for i=1,9 do assert(#sheet.frames[i].draws>0) end
+                local first=sheet.frames[1].rects[1]
+                if pos=='center' then assert(math.abs(first[1]+first[3]/2-w/2)<1) end
+                if canvas then assert(sheet.png==0 and sheet.created==1) end
+            end
         end
     end
 end
