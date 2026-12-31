@@ -4,11 +4,13 @@
 
 Part a queue of cars at an intersection or see how many different vehicles you can lift in 60 seconds. Traffic Plow is a VISE Luau driving mod for single-player GTA VI. Inspired by the heavy-car effect in GTA San Andreas, it launches NPC traffic and empty cars ahead of you. It reads your car's motion and leaves shifting, braking and handling to the game and your driving mods.
 
-**For seven launch styles, skill chains and the timed challenge, use the two scripts and the HUD sheet from `main`.** This project targets offline free roam on Windows. Press `F2` and check for `OFF` before starting a mission. The filters cannot identify every scripted vehicle.
+**[Download Traffic-Plow-0.6.1-alpha.zip](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.1-alpha/Traffic-Plow-0.6.1-alpha.zip)** · [Release notes and SHA-256](https://github.com/3150214587/gta6-traffic-plow/releases/tag/v0.6.1-alpha)
+
+Use all three files under `scripts/` for ten strength levels, seven launch styles, skill chains and the timed challenge. This version leaves player speed alone. The throttle-based recovery in 0.3.1 has been removed. Play in offline free roam on Windows. Press `F2` and check for `关闭` or `OFF` before starting a mission.
 
 | Version | What to download |
 | --- | --- |
-| **0.6.1-alpha source preview** | Use the [entry script](scripts/traffic_plow.luau) and [core module](scripts/lib/traffic_plow_core.luau) together. Include the [HUD sheet](scripts/traffic_plow/hud.png) alongside them. Simulation checks have passed. In-game verification is pending. |
+| **0.6.1-alpha pre-release** | The installation ZIP includes the [entry script](scripts/traffic_plow.luau), [core module](scripts/lib/traffic_plow_core.luau) and [HUD sheet](scripts/traffic_plow/hud.png). Simulation checks have passed. In-game verification is pending. |
 | **0.3.1-alpha archive** | [Older install ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17-second gameplay video](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4). This build predates the settings menu and challenges described below. |
 
 **0.6.1 quick start.** For English, go to page 3, row 4 and press `Shift + F3`. Open settings with `Ctrl + \`, press `Ctrl + F3` once for Driving, then press `Shift + F3` on the first row to cycle drive modes. Arcade is the default. Simulation tested, pending in-game validation.
@@ -32,7 +34,7 @@ All clips come from one offline drive with 0.3.1, Victory Bogdy and **level 5**.
 The target setup is GTA VI build **1.0.2.1** with [VISE](https://github.com/letilav0/VISE) **1.2.0**. Enable Luau, use a native profile that matches your game build and check that `vise.log` records script loading. The nearby vehicle list layout may differ on other builds.
 
 1. Close the game. Find `vise.ini` in the runner you actually launch. If upgrading, back up the existing Traffic Plow files outside the scripts folder and note any remapped keys.
-2. Select **Code → Download ZIP** on GitHub. Extract it and open `gta6-traffic-plow-main`. Copy the three files in the tree below, merging them into the existing `scripts` folder. Keep the other mods in place. You can also open each file linked above and select **Download raw file**.
+2. Extract [Traffic-Plow-0.6.1-alpha.zip](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.1-alpha/Traffic-Plow-0.6.1-alpha.zip). Merge the complete `scripts/` folder into the directory containing `vise.ini`. Keep the other mods in place. The new HUD requires `scripts/traffic_plow/hud.png`.
 3. Check for an extra `.txt` or `.html` extension or a nested `scripts/scripts` directory. The entry's `version` must match `Plow.VERSION` in the core. If using an install ZIP built by this repository's test runner, start at the `scripts` folder inside it.
 4. Launch the game. Look for `[TrafficPlow] 0.6.1-alpha ready` in the new `vise.log` entries. Check `enabled`, `level`, `preset` and `mode`. Upgrades keep saved options. Reapply custom key codes to the new entry script if needed.
 

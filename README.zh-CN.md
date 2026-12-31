@@ -4,11 +4,13 @@
 
 开车穿过拥堵的十字路口，把前车向两侧拨开，或试试 60 秒内能撞飞多少辆不同的车。开路先锋通过 VISE Luau 给前方的 NPC 车辆和无人驾驶的车辆施加速度。它只读取玩家车的运动数据，保留原有的换挡、制动和操控设置。玩法灵感来自《圣安地列斯》的重车效果。
 
-**想玩七种弹飞方式、技巧连击和 60 秒挑战，请用 `main` 分支的两个脚本和配套字图。** 仅用于 Windows 单机自由活动。进入剧情任务前按 `F2` 确认显示「关闭」，脚本无法识别所有剧情车辆。
+**[下载 Traffic-Plow-0.6.1-alpha.zip 安装包](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.1-alpha/Traffic-Plow-0.6.1-alpha.zip)** · [更新说明与 SHA-256 校验值](https://github.com/3150214587/gta6-traffic-plow/releases/tag/v0.6.1-alpha)
+
+新版支持十档力度、七种弹飞方式、技巧连击和 60 秒挑战。请完整安装两个脚本和配套字图。自 0.3.1 升级的玩家请留意，新版已移除油门补速，保留玩家车辆原有的速度控制。仅用于 Windows 单机自由活动。进入剧情任务前按 `F2` 确认显示「关闭」。
 
 | 选择 | 下载与用途 |
 | --- | --- |
-| **0.6.1-alpha 源码预览版** | [入口脚本](scripts/traffic_plow.luau) 和 [核心脚本](scripts/lib/traffic_plow_core.luau) 需要配套的[界面字图](scripts/traffic_plow/hud.png)。已通过模拟测试，待实机验证。本文按此版本编写。 |
+| **0.6.1-alpha 预发布版** | 安装包内有[入口脚本](scripts/traffic_plow.luau)、[核心脚本](scripts/lib/traffic_plow_core.luau)和[界面字图](scripts/traffic_plow/hud.png)。已通过模拟测试，待实机验证。本文按此版本编写。 |
 | **0.3.1-alpha 历史版本** | [旧版安装 ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17 秒实机演示](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4)。不含本页介绍的新菜单和挑战。 |
 
 **0.6.1 快速上手**。按 `Ctrl + \` 打开菜单，按一次 `Ctrl + F3` 到驾驶页，第一行按 `Shift + F3` 切换工作模式。默认为街机模式。新版本已做模拟检查，尚待实机验证。
@@ -32,7 +34,7 @@
 项目面向 GTA VI 构建 **1.0.2.1** 和 [VISE](https://github.com/letilav0/VISE) **1.2.0**。先确认运行器已启用 Luau，原生函数配置与游戏构建匹配，并能在 `vise.log` 中看到脚本加载信息。其他构建的车辆列表布局可能不同。
 
 1. 完全退出游戏。若有多个运行器，找到本次实际启动所用的 `vise.ini`。已有旧版时，把原来的脚本与配套字图备份到脚本目录之外，另记下自定义键位。
-2. 在 GitHub 点击 **Code → Download ZIP**，解压后打开 `gta6-traffic-plow-main`。只复制下方三个文件，按原有层级合并到运行器的 `scripts` 中。保留其他模组。也可分别打开上表中的三个文件，点击 **Download raw file** 下载。
+2. 解压 [Traffic-Plow-0.6.1-alpha.zip](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.6.1-alpha/Traffic-Plow-0.6.1-alpha.zip)，将其中的 `scripts/` 文件夹完整合并到 `vise.ini` 所在目录。保留其他模组。请勿漏装新版界面需要的 `scripts/traffic_plow/hud.png`。
 3. 检查扩展名为 `.luau`，没有多出的 `.txt`、`.html` 或重复的 `scripts/scripts`。入口中的 `version` 和核心中的 `Plow.VERSION` 应相同。若拿到由本项目检查脚本生成的安装包，直接从包内的 `scripts` 开始合并。
 4. 启动游戏，在本次启动的 `vise.log` 中搜索 `[TrafficPlow] 0.6.1-alpha ready`，再核对 `enabled`、`level`、`preset` 和 `mode`。旧设置会沿用，升级后请按需把自定义键位补回新入口。
 
