@@ -15,6 +15,7 @@ from zipfile import ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 CORE = "scripts/lib/traffic_plow_core.luau"
 ENTRY = "scripts/traffic_plow.luau"
+SHEET = "scripts/traffic_plow/hud.png"
 SUITE = "tests/plow.luau"
 
 # Give the real entry script the two globals VISE normally supplies.
@@ -81,7 +82,7 @@ def check_docs(version, core):
 def package(stage, directory, version):
     if not re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.+-]*", version):
         raise ValueError("Invalid package version")
-    files = {name: (stage / name).read_bytes() for name in (ENTRY, CORE, "LICENSE")}
+    files = {name: (stage / name).read_bytes() for name in (ENTRY, CORE, SHEET, "LICENSE")}
     data = BytesIO()
     with ZipFile(data, "w") as archive:
         for name, content in files.items():
@@ -122,9 +123,12 @@ def main():
     # Keep the original layout and bytes, including the suite's real require().
     with tempfile.TemporaryDirectory(prefix="traffic-plow-") as temp:
         stage = Path(temp)
-        for name in (CORE, ENTRY, SUITE):
+        for name in (CORE, ENTRY, SUITE, SHEET):
             (stage / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, stage / name)
+        sheet = (stage / SHEET).read_bytes()
+        if sheet[:8] != b'\x89PNG\r\n\x1a\n' or sheet[16:26] != bytes.fromhex('00000800 00000800 0806'):
+            raise ValueError('Expected a 2048 x 2048 RGBA HUD sheet')
         if args.package_dir:
             shutil.copyfile(ROOT / "LICENSE", stage / "LICENSE")
         entry = (stage / ENTRY).read_text(encoding="utf-8")

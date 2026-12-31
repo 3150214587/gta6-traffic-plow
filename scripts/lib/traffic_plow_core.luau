@@ -1,7 +1,8 @@
 -- Traffic Plow: clear occupied and parked road vehicles without global physics changes.
-local Plow = {VERSION='0.6.0-alpha'}
+local Plow = {VERSION='0.6.1-alpha'}
 local abs, min, max, sqrt = math.abs, math.min, math.max, math.sqrt
 local MAX_LEVEL, DEFAULT_LEVEL = 10, 3
+local CHAIN_TIME, PASS_TIME, BANK_TIME = 2, 4, 1.6
 local TARGETS_PER_SCAN, MAX_INTERCEPT_CHECKS = 8, 3
 local CUSTOM = {id='custom', zh='自定义', en='CUSTOM'}
 local EMPTY_SEAT = string.rep('\0', 16)
@@ -72,6 +73,8 @@ local MODES = {'classic','rocket','bowling','split','heavy','spring','random'}
 local POSITIONS = {'center','left','right'}
 local DRIVES = {'arcade','smart','horn','pass'}
 local NAMES = {
+    zh={'简体中文','CHINESE'}, en={'英文','ENGLISH'},
+    normal={'标准','NORMAL'}, large={'大','LARGE'}, extra={'特大','XL'},
     arcade={'街机','ARCADE'}, smart={'智能让路','SMART'}, horn={'鸣笛开路','HORN'}, pass={'高速穿车','PASS'},
     classic={'经典','CLASSIC'}, rocket={'火箭','ROCKET'}, bowling={'保龄球','BOWLING'},
     split={'分海','SPLIT'}, heavy={'写实重车','HEAVY'}, spring={'弹簧','SPRING'}, random={'随机','RANDOM'},
@@ -87,7 +90,8 @@ local PAGES = {
     {'drive','工作模式','DRIVE',DRIVES}, {'brake','刹车暂停','BRAKE'},
     {'parked','停放空车','PARKED'}, {'strict','严格筛选','STRICT'},
     {'performance','性能优先','PERFORMANCE'}}},
-    {'界面','HUD',{{'compact','极简界面','COMPACT'}, {'position','界面位置','POSITION',POSITIONS}}},
+    {'界面','HUD',{{'compact','极简界面','COMPACT'}, {'position','界面位置','POSITION',POSITIONS},
+    {'textSize','字号','TEXT SIZE',{'normal','large','extra'}}, {'language','语言','LANGUAGE',{'zh','en'}}}},
     {'生涯','CAREER',{
     {'points','累计积分','POINTS'}, {'lifts','累计抬升','LIFTS'}, {'best','保龄球最高分','BOWLING'},
     {'chain','最长连锁','CHAIN'}, {'clears','确认让路','CLEARS'}, {'honks','鸣笛让路','HONKS'},
@@ -99,6 +103,7 @@ local PAGES = {
 }
 local function pageRows(s) return PAGES[s.page][3] end
 local DEFAULTS = {mode='classic',challenge=false,rewards=true,frenzy=false,events=false,
+    textSize='large',language='zh',
     parked=true,strict=false,compact=false,position='center',performance=false,drive='arcade',brake=true}
 local KEYS = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0xDB, raise=0xDD, horn=0x4E}
 
@@ -238,7 +243,7 @@ local function updateSkills(s, now)
         end
         s.resultsUntil=now+5
     elseif s.chain>0 and now+0.000001>=s.expires then
-        s.bankPoints,s.bankCount,s.bankUntil=s.chainPoints,s.chain,now+1.25
+        s.bankPoints,s.bankCount,s.bankUntil=s.chainPoints,s.chain,now+BANK_TIME
         clearChain(s)
     end
 end
@@ -297,7 +302,7 @@ local function confirm(s, hit, now)
     s.points+=gain
     s.chainPoints+=gain
     if s.challenge then s.score+=gain; s.roundBest=max(s.roundBest,n) end
-    s.word,s.gain,s.expires,s.bankUntil=word,gain,now+2,0
+    s.word,s.gain,s.expires,s.bankUntil=word,gain,now+CHAIN_TIME,0
     if s.events and not s.event and now>=s.nextEvent then
         s.event=choose(s,#EVENTS,now)
         s.eventUntil=now+EVENTS[s.event][3]
@@ -310,246 +315,402 @@ local function passScore(s,now)
     s.passChain+=1
     s.passGain=100*min(5,s.passChain)
     s.passScore+=s.passGain
-    s.passUntil=now+4
+    s.passUntil=now+PASS_TIME
     s.career.passes+=1
     s.career.points+=s.passGain
     s.career.run=max(s.career.run,s.passScore)
     record(s,now)
 end
 
--- Five cached text rows for the diagnostic strip, one short reward ribbon in motion.
--- The driver keeps control while the settings card or a result is visible.
-local function makeHud(ui, s)
-    local lines, menuLines, ribbon, resultLines = {}, {}, {}, {}
-    local menuNames, menuEnglish, menuPage = {}, nil, 0
-    local english, timingAt, lastSecond, eventSecond = false, 0, -1, -1
-    local function label(pair)
-        return if english then pair[2] else pair[1]..' / '..pair[2]
+-- BEGIN HUD CUTS
+local GLYPHS = {
+    ['#0']={0,0,46}, ['#1']={82,0,46}, ['#2']={164,0,46}, ['#3']={246,0,46},
+    ['#4']={328,0,46}, ['#5']={410,0,46}, ['#6']={492,0,46}, ['#7']={574,0,46},
+    ['#8']={656,0,46}, ['#9']={738,0,46}, ['#,']={820,0,26}, ['#.']={882,0,27},
+    ['#x']={945,0,46}, ['+']={0,136,31}, [',']={51,136,18}, ['-']={89,136,21},
+    ['.']={130,136,18}, ['/']={168,136,20}, ['0']={208,136,31}, ['1']={259,136,31},
+    ['2']={310,136,31}, ['3']={361,136,31}, ['4']={412,136,31}, ['5']={463,136,31},
+    ['6']={514,136,31}, ['7']={565,136,31}, ['8']={616,136,31}, ['9']={667,136,31},
+    [':']={718,136,18}, ['A']={756,136,35}, ['ARCADE']={811,136,213}, ['B']={1044,136,37},
+    ['BADGE']={1101,136,181}, ['BADGES']={1302,136,214}, ['BANKED']={1536,136,220}, ['BOWLING']={0,212,253},
+    ['BRAKE']={273,212,179}, ['BULLDOZER']={472,212,319}, ['C']={811,212,35}, ['CAREER']={866,212,210},
+    ['CENTER']={1096,212,212}, ['CHAIN']={1328,212,168}, ['CHINESE']={1516,212,232}, ['CLASSIC']={1768,212,220},
+    ['CLEAR']={0,288,171}, ['CLEARS']={191,288,204}, ['COMBO']={415,288,200}, ['COMPACT']={635,288,262},
+    ['COUNTERFLOW']={917,288,410}, ['CUSTOM']={1347,288,228}, ['D']={1595,288,38}, ['DOUBLE']={1653,288,219},
+    ['DRIVE']={0,364,159}, ['DRIVING']={179,364,222}, ['E']={421,364,33}, ['EMPTY']={474,364,180},
+    ['ENABLE']={674,364,209}, ['ENGLISH']={903,364,233}, ['ERROR']={1156,364,185}, ['EVENTS']={1361,364,206},
+    ['F']={1587,364,31}, ['FINISHED']={1638,364,251}, ['FRENZY']={0,440,204}, ['G']={224,440,38},
+    ['GRAVITY']={282,440,226}, ['H']={528,440,40}, ['HEAVY']={588,440,172}, ['HONKS']={780,440,191},
+    ['I']={991,440,18}, ['J']={1029,440,30}, ['K']={1079,440,37}, ['L']={1136,440,31},
+    ['LANGUAGE']={1187,440,289}, ['LARGE']={1496,440,174}, ['LEGEND']={1690,440,213}, ['LEVEL']={0,516,161},
+    ['LIFTS']={181,516,147}, ['LUCKY']={348,516,173}, ['M']={541,516,46}, ['MAKER']={607,516,188},
+    ['MAYHEM']={815,516,231}, ['MOVING']={1066,516,216}, ['N']={1302,516,40}, ['NORMAL']={1362,516,230},
+    ['O']={1612,516,41}, ['P']={1673,516,36}, ['PAPER']={1729,516,177}, ['PARKED']={0,592,216},
+    ['PASSES']={236,592,203}, ['PERFORMANCE']={459,592,404}, ['POINTS']={883,592,202}, ['POSITION']={1105,592,261},
+    ['POWER']={1386,592,195}, ['PRECISION']={1601,592,291}, ['Q']={1912,592,41}, ['R']={1973,592,37},
+    ['RANDOM']={0,668,237}, ['READY']={257,668,174}, ['RESULTS']={451,668,240}, ['REWARDS']={711,668,261},
+    ['RIGHT']={992,668,167}, ['ROCKET']={1179,668,217}, ['S']={1416,668,33}, ['SCORE']={1469,668,179},
+    ['SHIFT']={1668,668,156}, ['SKYWARD']={0,744,259}, ['SLALOM']={279,744,217}, ['SMART']={516,744,185},
+    ['SPACE']={721,744,172}, ['SPLIT']={913,744,152}, ['SPRING']={1085,744,202}, ['START']={1307,744,173},
+    ['STREAK']={1500,744,209}, ['STREET']={1729,744,204}, ['STRICT']={0,820,191}, ['STRIKE']={211,820,192},
+    ['SWEEP']={423,820,183}, ['SWEEPER']={626,820,253}, ['T']={899,820,34}, ['TRAFFIC']={953,820,221},
+    ['TRIPLE']={1194,820,189}, ['U']={1403,820,39}, ['UNSTOPPABLE']={1462,820,395}, ['UPSTREAM']={0,896,293},
+    ['V']={313,896,33}, ['W']={366,896,48}, ['WEAVER']={434,896,219}, ['X']={673,896,33},
+    ['Y']={726,896,31}, ['Z']={777,896,32}, ['\\']={829,896,20}, ['f']={869,896,20},
+    ['h']={909,896,34}, ['i']={963,896,16}, ['k']={999,896,33}, ['l']={1052,896,17},
+    ['m']={1089,896,51}, ['r']={1160,896,24}, ['s']={1204,896,27}, ['t']={1251,896,23},
+    ['x']={1294,896,30}, ['一举三得']={1344,896,208}, ['一球开路']={1572,896,208}, ['下档']={1800,896,104},
+    ['下行']={1924,896,104}, ['不可阻挡']={0,972,208}, ['严格筛选']={228,972,208}, ['低速霸王']={456,972,208},
+    ['保存失败']={684,972,208}, ['保龄球']={912,972,156}, ['保龄球挑战']={1088,972,260}, ['保龄球最高分']={1368,972,312},
+    ['保龄高手']={1700,972,208}, ['停放空车']={0,1048,208}, ['停车场奇迹']={228,1048,260}, ['关闭']={508,1048,104},
+    ['写实重车']={632,1048,208}, ['分']={860,1048,52}, ['分海']={932,1048,104}, ['刷新纪录']={1056,1048,208},
+    ['刹车暂停']={1284,1048,208}, ['双倍积分']={1512,1048,208}, ['右上']={1740,1048,104}, ['城市清道夫']={0,1124,260},
+    ['大']={280,1124,52}, ['失重街道']={352,1124,208}, ['字号']={580,1124,104}, ['峰值']={704,1124,104},
+    ['工作模式']={828,1124,208}, ['左上']={1056,1124,104}, ['左右横扫']={1180,1124,208}, ['左右穿针']={1408,1124,208},
+    ['已出击']={1636,1124,156}, ['已自定义按键']={0,1200,312}, ['已让路']={332,1200,156}, ['已达成']={508,1200,156},
+    ['平均']={684,1200,104}, ['幸运一击']={808,1200,208}, ['开启']={1036,1200,104}, ['开始计分']={1160,1200,208},
+    ['开路先锋']={1388,1200,208}, ['异常']={1616,1200,104}, ['弹簧']={1740,1200,104}, ['弹飞方式']={0,1276,208},
+    ['得分']={228,1276,104}, ['性能优先']={352,1276,208}, ['成就']={580,1276,104}, ['成就解锁']={704,1276,208},
+    ['技巧入账']={932,1276,208}, ['技巧提示']={1160,1276,208}, ['抬升']={1388,1276,104}, ['按喇叭开路']={1512,1276,260},
+    ['挑战结算']={1792,1276,208}, ['接二连三']={0,1352,208}, ['推土机']={228,1352,156}, ['撞击']={404,1352,104},
+    ['时速']={528,1352,104}, ['时速达到']={652,1352,208}, ['智能让路']={880,1352,208}, ['更改']={1108,1352,104},
+    ['最佳']={1232,1352,104}, ['最长连锁']={1356,1352,208}, ['最高']={1584,1352,104}, ['有急事，借过']={1708,1352,312},
+    ['未确认']={0,1428,156}, ['本局结束']={176,1428,208}, ['极简界面']={404,1428,208}, ['极速清场']={632,1428,208},
+    ['标准']={860,1428,104}, ['档位']={984,1428,104}, ['横扫长街']={1108,1428,208}, ['毫秒']={1336,1428,104},
+    ['火箭']={1460,1428,104}, ['特大']={1584,1428,104}, ['狂暴']={1708,1428,104}, ['狂热']={1832,1428,104},
+    ['生涯']={0,1504,104}, ['畅通无阻']={124,1504,208}, ['界面']={352,1504,104}, ['界面位置']={476,1504,208},
+    ['直冲云霄']={704,1504,208}, ['确认让路']={932,1504,208}, ['秒']={1160,1504,52}, ['秒挑战']={1232,1504,156},
+    ['移动']={1408,1504,104}, ['空车']={1532,1504,104}, ['穿梭高手']={1656,1504,208}, ['穿车入账']={0,1580,208},
+    ['穿车最高分']={228,1580,260}, ['简体中文']={508,1580,208}, ['精准开路']={736,1580,208}, ['累计抬升']={964,1580,208},
+    ['累计积分']={1192,1580,208}, ['纪录']={1420,1580,104}, ['纸片']={1544,1580,104}, ['经典']={1668,1580,104},
+    ['翻页']={1792,1580,104}, ['腾空']={1916,1580,104}, ['自定义']={0,1656,156}, ['英文']={176,1656,104},
+    ['街机']={300,1656,104}, ['让路中']={424,1656,156}, ['设置']={600,1656,104}, ['语言']={724,1656,104},
+    ['请先开启模组']={848,1656,312}, ['超级保龄球']={1180,1656,260}, ['车位腾空']={1460,1656,208}, ['车辆']={1688,1656,104},
+    ['连击']={1812,1656,104}, ['连击狂热']={0,1732,208}, ['连锁']={228,1732,104}, ['逆流先锋']={352,1732,208},
+    ['逆流而上']={580,1732,208}, ['道路清道夫']={808,1732,260}, ['随机']={1088,1732,104}, ['随机事件']={1212,1732,208},
+    ['顶部居中']={1440,1732,208}, ['首次抬升开始计时']={0,1808,416}, ['驾驶']={436,1808,104}, ['高速穿车']={560,1808,208},
+    ['高速超车']={788,1808,208}, ['鸣笛开路']={1016,1808,208}, ['鸣笛让路']={1244,1808,208},
+}
+-- END HUD CUTS
+
+local WHITE, GOLD, PINK = {1,1,1}, {1,0.875,0.155}, {1,0.16,0.48}
+local PLUM = {0.18,0.045,0.15}
+local ICE, AMBER, DARK = {0.57,0.94,1}, {1,0.77,0.25}, {0.035,0.033,0.078}
+local SCALES = {normal=0.83,large=1,extra=1.24}
+local FEEDBACK = {ON='开启',OFF='关闭',ERROR='异常',SENT='已出击',LIFT='腾空',
+    CHECK='未确认',CLEAR='已让路',MOVE='让路中',['CTRL+\\']='Ctrl+\\ 设置',['']=''}
+
+-- VISE's default font can silently substitute '?' for every CJK character.
+-- Clip the mod's own Noto Sans SC sheet, just as for any other HUD sprite.
+local function makeHud(ui, s, log)
+    local sheet='traffic_plow/hud.png'
+    local images=ui.draw_image and ui.push_clip_rect and ui.pop_clip_rect
+    local ready, warned, failures, logged = false, false, 0, false
+    local scale, cx, y, canDraw = 1, 0, 0, false
+    local function tr(zh,en) return if s.language=='en' then en else zh end
+    local function name(pair) return tr(pair[1],pair[2]) end
+    local function feedback(key) return tr(FEEDBACK[key],key) end
+    local function rect(x,top,w,h,color,alpha,radius)
+        ui.draw_rect(cx+x*scale,y+top*scale,w*scale,h*scale,color[1],color[2],color[3],alpha,(radius or 0)*scale)
     end
-    local function both(zh, en)
-        return if english then en else zh..' / '..en
+    local function sprite(x,top,w,h,k,cut,c,a)
+        ui.push_clip_rect(x,top,w*k,h*k)
+        local ok, accepted=pcall(ui.draw_image,sheet,x-cut[1]*k,top-cut[2]*k,2048*k,2048*k,c[1],c[2],c[3],a)
+        ui.pop_clip_rect()
+        if ok and accepted~=false then
+            if not logged then log('[TrafficPlow] HUD sheet accepted: '..sheet); logged=true end
+            ready,failures=true,0
+            return true
+        end
+        canDraw=false
+        failures+=1
+        if not warned and (not ok or failures>=30) then
+            log('[TrafficPlow] HUD sheet unavailable: '..sheet..' ('..tostring(accepted)..')')
+            warned=true
+        end
+        return false
     end
-    local function rebuild(now, level, status, preset, feedback, hits, lifts, combo, best)
-        lastSecond,eventSecond=-1,-1
-        if s.menu>0 then
-            -- Labels only change on a language fallback. Read the current values
-            -- directly so a key press or the end of a round shows up immediately.
-            if menuEnglish~=english or menuPage~=s.page then
-                for i,row in ipairs(pageRows(s)) do menuLines[i]=both(row[2],row[3]) end
-                for key,pair in pairs(NAMES) do menuNames[key]=label(pair) end
-                menuLines.footer=if s.customKeys then both('已自定义按键','CUSTOM KEYS')
-                    elseif english then 'CTRL+F3 PAGE   F3 NEXT   SHIFT+F3 SET   CTRL+\\ EXIT'
-                    else 'Ctrl+F3 翻页   F3 下行   Shift+F3 更改   Ctrl+\\ 关闭'
-                menuEnglish,menuPage=english,s.page
-            end
-            menuLines[0]=string.format('%d/%d   %s   %s   %s',s.page,#PAGES,label(PAGES[s.page]),status,NAMES[s.drive][2])
-            if s.unsaved then menuLines[0]..='   SAVE ERROR' end
-            if s.page>=4 then
-                for i,row in ipairs(pageRows(s)) do
-                    local count=s.career[row[1]]
-                    menuLines[-i]=if s.page==4 then tostring(count) elseif s.badges[i] then both('已达成','DONE')
-                        else string.format('%d / %d',count,row[4])
+    -- Cache the last shaped runs, bounded even during long scoring sessions.
+    local cache, cached = {}, 0
+    local function shape(value,hero)
+        local key=if hero then '#'..value else value
+        local run=cache[key]
+        if run then return run end
+        run={width=0}
+        local i=1
+        while i<=#value do
+            local byte=string.byte(value,i)
+            if byte==32 then
+                run.width+=16
+                i+=1
+            else
+                local token=value:sub(i,i)
+                if byte>=128 then token=string.match(value,'[\128-\255]+',i)
+                elseif byte>=65 and byte<=90 then
+                    local word=string.match(value,'[A-Z]+',i)
+                    if GLYPHS[word] then token=word end
                 end
+                local cut=GLYPHS[if hero then '#'..token else token]
+                if not cut then return nil end
+                table.insert(run,cut)
+                table.insert(run,run.width)
+                run.width+=cut[3]
+                i+=#token
             end
-            if s.resultsUntil>now then
-                menuLines.finished=string.format('%s    %d PTS',both('本局结束','FINISHED'),s.score)
-            end
-            return
         end
-        local zh=if status=='ON' then '开启' elseif status=='OFF' then '关闭' else '错误'
-        lines[1]=both('开路先锋','TRAFFIC PLOW')..'   '..both(zh,status)..'    '..feedback
-        local style=if s.drive=='arcade' then NAMES[s.mode][2] else NAMES[s.drive][2]
-        lines[2]=string.format('%s %d/10   %s   %s',both('档位','LEVEL'),level,both(preset.zh,preset.en),style)
-        lines[3]=string.format('%s %d   %s %d',both('撞击','HITS'),hits,both('抬升','LIFTS'),lifts)
-        lines[4]=string.format('%s x%d   %s x%d',both('连击','COMBO'),combo,both('最大','MAX'),best)
-        lines[6]=string.format('%s   %d/10   %s    %s    COMBO x%d',status,level,style,feedback,combo)
+        if cached>=128 then table.clear(cache); cached=0 end
+        cache[key]=run
+        cached+=1
+        return run
+    end
+    -- x and top are relative to the centre and top of the current group.
+    local function text(value,x,top,size,color,alpha,limit,align,hero)
+        if value=='' then return end
+        local run=if images then shape(value,hero) else nil
+        local a=alpha or 1
+        local ax,ay=cx+x*scale,y+top*scale
+        local anchor=align or 0.5
+        if run and canDraw then
+            local k=scale*min(size/(if hero then 84 else 52),limit/run.width)
+            local pad,h=if hero then 18 else 10, if hero then 136 else 76
+            local start=ax-run.width*k*anchor
+            for i=1,#run,2 do
+                local cut=run[i]
+                if not sprite(start+(run[i+1]-pad)*k,ay-h*k/2,cut[3]+2*pad,h,k,cut,color,a) then break end
+            end
+            if canDraw or (not ready and failures<30) then return end
+        elseif run and not ready and failures<30 then return end
+        -- Legacy or incomplete install. Keep the chosen language and retry the sheet next frame.
+        local width=(utf8.len(value) or #value)*8
+        pcall(ui.draw_text,ax-width*anchor,ay-8,value,color[1],color[2],color[3],a)
+    end
+    local function panel(width,height,a)
+        rect(-width/2,0,width,height,DARK,0.86*a,8)
+        rect(-width/2,7,5,height-14,PINK,a,2)
+    end
+    local function strip(value,color,a)
+        panel(550,43,a or 1)
+        text(value,0,21,28,color,a,514)
+        y+=49*scale
+    end
+    local function timer(now,status)
+        if status~='ON' then return tr('请先开启模组','ENABLE MOD TO START'),ICE end
+        if not s.deadline then return tr('首次抬升开始计时','60s BOWLING  READY'),ICE end
+        local seconds=clamp(math.ceil(s.deadline-now-0.000001),1,60)
+        return string.format(tr('%d 秒    得分 %d    车辆 %d','%ds BOWLING    SCORE %d    CARS %d'),
+            seconds,s.score,s.unique), if seconds<=10 then AMBER else ICE
+    end
+    local function menu(now,status,avg,peak)
+        local rows=pageRows(s)
+        local footer=65+#rows*42
+        local extra=(if s.challenge or s.resultsUntil>now then 40 else 0)+(if s.page==3 then 40 else 0)
+        panel(660,footer+extra+54,1)
+        rect(-330,0,660,54,PINK,0.9,6)
+        text(string.format('%d/%d    %s',s.page,#PAGES,name(PAGES[s.page])),-304,27,32,WHITE,1,285,0)
+        local mode=feedback(status)..'   '..name(NAMES[s.drive])
+        if s.unsaved then mode..=tr('   保存失败','   SAVE ERROR') end
+        text(mode,304,27,25,WHITE,1,317,1)
+        for i,row in ipairs(rows) do
+            local py=65+(i-1)*42
+            if i==s.menu and s.page<4 then
+                rect(-318,py,636,41,WHITE,0.17,3)
+                rect(-318,py,5,41,GOLD,1,2)
+            end
+            text(tr(row[2],row[3]),-296,py+20,28,WHITE,1,320,0)
+            local value
+            if s.page==4 then value=string.format('%.0f',s.career[row[1]])
+            elseif s.page==5 then
+                value=if s.badges[i] then tr('已达成','DONE') else string.format('%d / %d',s.career[row[1]],row[4])
+            else value=name(NAMES[s[row[1]]]) end
+            text(value,296,py+20,28,if i==s.menu and s.page<4 then GOLD else ICE,1,260,1)
+        end
+        if s.page==3 then
+            local timing=if avg then string.format(tr('平均 %.3f 毫秒    峰值 %.3f 毫秒','AVG %.3f ms   PEAK %.3f ms'),avg,peak)
+                else tr('平均 --    峰值 --','AVG --  PEAK --')
+            text(timing,0,footer+20,24,ICE,1,600)
+            footer+=40
+        end
+        if s.challenge then
+            local line,color=timer(now,status)
+            text(line,0,footer+20,26,color,1,600)
+            footer+=40
+        elseif s.resultsUntil>now then
+            text(string.format(tr('本局结束    %d 分','FINISHED    %d PTS'),s.score),0,footer+20,26,ICE,1,600)
+            footer+=40
+        end
+        local hint=if s.customKeys then tr('已自定义按键','CUSTOM KEYS') else
+            tr('Ctrl+F3 翻页   F3 下行   Shift+F3 更改   Ctrl+\\ 关闭','CTRL+F3 PAGE   F3 NEXT   SHIFT+F3 SET   CTRL+\\ EXIT')
+        text(hint,0,footer+26,23,GOLD,1,604)
+    end
+    local function results(now)
+        local a=min(1,(s.resultsUntil-now)*3)
+        panel(550,133,a)
+        text(tr('挑战结算','RESULTS')..'    '..(if s.record then name(WORDS.record) else tr('保龄球挑战','60s BOWLING')),0,25,32,GOLD,a,510)
+        text(string.format(tr('得分 %d    最佳 %d','SCORE %d    BEST %d'),s.score,s.best),0,68,32,WHITE,a,510)
+        text(string.format(tr('车辆 %d    最长连锁 x%d','CARS %d    CHAIN x%d'),s.unique,s.roundBest),0,107,27,ICE,a,510)
+        y+=141*scale
+    end
+    local title, detail, compact, stats, totals, report, speed, nextBonus
+    local function rebuild(level,status,preset,hint,hits,lifts,combo,best)
+        local style=name(NAMES[if s.drive=='arcade' then s.mode else s.drive])
+        title=tr('开路先锋','TRAFFIC PLOW')..'   '..feedback(status)
+        detail=string.format(tr('档位 %d/10   %s   %s','LEVEL %d/10   %s   %s'),level,tr(preset.zh,preset.en),style)
+        compact=string.format(tr('%s   %d/10   %s   连击 x%d','%s   %d/10   %s   COMBO x%d'),feedback(status),level,style,combo)
         if s.drive~='arcade' and status=='ON' then
-            lines[3]=if s.drive=='pass' then both('高速超车 72 km/h 起','PASS 72+ km/h')
-                else both('按喇叭开路','HONK TO CLEAR')
-            lines[4]=if s.drive=='pass' then both('只计分，不推车','NO PUSH') else
-                string.format('%s %d    %s %d',both('开路','CLEARS'),s.career.clears,both('鸣笛','HONKS'),s.career.honks)
-            lines[6]=status..'    '..style..'    '..feedback
+            detail=style..'    '..(if s.drive=='pass' then tr('时速达到 72 开始计分','PASS 72+ km/h') else tr('按喇叭开路','HONK TO CLEAR'))
+            compact=feedback(status)..'    '..style
         end
+        if hint~='' then compact..='    '..feedback(hint) end
         if status=='OFF' then
-            lines[7]=string.format('%s %d   %s x%d   %s %d',both('得分','SCORE'),s.points,both('连锁','CHAIN'),s.topChain,both('纪录','BEST'),s.best)
-            lines[8]=string.format('%s %d    %s %d    %.0f km/h',both('移动','MOVING'),s.moving,both('空车','EMPTY'),s.empty,s.fastest)
+            stats=string.format(tr('撞击 %d    抬升 %d','HITS %d    LIFTS %d'),hits,lifts)
+            totals=string.format(tr('连击 x%d    最高 x%d','COMBO x%d    MAX x%d'),combo,best)
+            report=string.format(tr('得分 %d   连锁 x%d   纪录 %d','SCORE %d   CHAIN x%d   BEST %d'),s.points,s.topChain,s.best)
+            speed=string.format(tr('移动 %d   空车 %d   时速 %.0f','MOVING %d   EMPTY %d   %.0f km/h'),s.moving,s.empty,s.fastest)
         end
-        if s.rewards and s.word and s.chain>0 then
-            ribbon[1]=label(WORDS[s.word])
-            ribbon[2]=string.format('+%d',s.gain)
-            ribbon[3]=string.format('CHAIN x%d   %d PTS',s.chain,s.chainPoints)
-            if not s.compact then
-                for _,bonus in ipairs(BONUSES) do
-                    if s.chain<bonus.count then
-                        ribbon[3]..=string.format('   NEXT x%d +%d',bonus.count,bonus.points)
-                        break
-                    end
+        nextBonus=''
+        if s.chain>0 then
+            for _,bonus in ipairs(BONUSES) do
+                if s.chain<bonus.count then
+                    nextBonus=string.format(tr('下档 x%d +%d','NEXT x%d +%d'),bonus.count,bonus.points)
+                    break
                 end
             end
             if s.frenzy and s.chain>=3 then
-                ribbon[3]..=string.format('   FRENZY x%.2f',streakBoost(s.chain))
+                nextBonus..=string.format(tr('   狂热 x%.2f','   FRENZY x%.2f'),streakBoost(s.chain))
             end
         end
-        if s.bankUntil>now then ribbon[4]=string.format('%s   %d PTS    x%d',label(WORDS.bank),s.bankPoints,s.bankCount) end
-        if s.resultsUntil>now then
-            resultLines[1]=both('挑战结算','RESULTS')..'     '..(if s.record then label(WORDS.record) else '60s BOWLING')
-            resultLines[2]=string.format('%s %d     %s %d',both('积分','SCORE'),s.score,both('最佳','BEST'),s.best)
-            resultLines[3]=string.format('%s %d     %s x%d',both('车辆','CARS'),s.unique,both('最长连锁','CHAIN'),s.roundBest)
-        end
+        s.redraw=false
     end
-    local function draw(x,y,value,r,g,b,alpha)
-        local ok,accepted=pcall(ui.draw_text,x,y,value,r,g,b,alpha or 1)
-        if not ok or accepted==false then
-            if not english then english=true; s.redraw=true; timingAt=0 end
-            return false
+    local function noticeCard(level,status,hint,a)
+        local off=status=='OFF'
+        local height=if off then (if s.total>0 then 236 else 164) else 108
+        panel(550,height,a)
+        text(title,-248,27,32,WHITE,a,325,0)
+        text(feedback(hint),248,27,24,GOLD,a,162,1)
+        text(detail,0,68,29,if off then WHITE else GOLD,a,500)
+        if off then
+            text(stats,0,105,27,ICE,a,500)
+            text(totals,0,140,27,ICE,a,500)
+            if s.total>0 then
+                text(report,0,179,29,GOLD,a,500)
+                text(speed,0,214,25,WHITE,a,500)
+            end
+        else
+            for i=1,MAX_LEVEL do
+                local lit=status=='ON' and i<=level
+                rect(-250+(i-1)*50,92,46,6,if lit then GOLD else WHITE,if lit then a else 0.22*a,2)
+            end
         end
-        return true
+        y+=(height+7)*scale
     end
-    local rect=ui.draw_rect
-    local function panel(x,y,w,h,a)
-        rect(x,y,w,h,0.035,0.061,0.105,0.90*a,6)
-        rect(x,y+4,3,h-8,0.27,0.94,0.79,a,1)
+    local function number(n)
+        local digits=string.format('%.0f',n)
+        return (digits:reverse():gsub('(%d%d%d)','%1,'):reverse():gsub('^,',''))
     end
-    local function drawChallenge(x,y,now,status)
-        local seconds=if status~='ON' then -2 elseif s.deadline then clamp(math.ceil(s.deadline-now-0.000001),1,60) else 0
-        if seconds~=lastSecond then
-            ribbon[5]=if seconds<0 then both('请先开启模组','ENABLE MOD TO START')
-                elseif seconds==0 then both('首次抬升开始','60s BOWLING  READY')
-                else string.format('%ds BOWLING    %s %d    %s %d',seconds,both('分数','SCORE'),s.score,both('车辆','CARS'),s.unique)
-            lastSecond=seconds
+    -- One clock drives the pop, receding time bar and fade. The arcade count
+    -- describes distinct vehicles. Only Pass actually multiplies the award.
+    local function skill(points,count,label,gain,more,left,duration,bank)
+        local age=duration-left
+        local enter=clamp(age/0.18,0,1)
+        local pop=1-0.14*(1-enter)^3+0.09*math.sin(enter*math.pi)
+        -- Never dim or restart the score between consecutive hits and banking.
+        local a=if bank then min(1,left/0.28) else 1
+        local dy=if bank then -8*(1-a) else 5*(1-enter)^2
+        local score=number(points)
+        local factor=string.format('x%d.0',count)
+        local big=if s.compact then 43 else 52
+        local gold=if bank then WHITE else GOLD
+        local sw,fw=shape(score,true).width,shape(factor,true).width
+        local k=min(big*pop/84,485/(sw+fw+22))
+        local mid=(sw-fw)*k/2
+        text(score,mid-11*k,dy+33,84*k,gold,a,486,1,true)
+        text(factor,mid+11*k,dy+33,84*k,if bank then GOLD else WHITE,a,486,0,true)
+        local baseline=dy+94
+        local caption=label..(if gain then '  +'..tostring(gain) else '')
+        local size=if s.compact then 25 else 30
+        -- Measure both colours together to keep the caption centred at every score.
+        local run=shape(caption,false)
+        local special=gain and (gain>=200 or count>=5) and not s.compact
+        if special and run then
+            local bw=clamp(shape(label,false).width*0.53+76,206,380)
+            local x=-(bw+89)/2
+            local reveal=1-(1-enter)^3
+            local ty=baseline-21+6*(1-reveal)
+            rect(x,ty+3,bw+89,43,DARK,0.42*a,4)
+            rect(x,ty,bw+89,43,PLUM,a,4)
+            rect(x,ty,bw,43,GOLD,a,3)
+            if canDraw then
+                sprite(cx+(x+8)*scale,y+(ty+4)*scale,96,96,35*scale/96,{1920,16},PLUM,a)
+            end
+            text(label,x+(bw+39)/2,ty+21,27,PLUM,a,bw-59)
+            text('+'..tostring(gain),x+bw+44,ty+21,28,GOLD,a,75)
+        elseif gain and run then
+            local advance=shape(label,false).width
+            local step=min(size/52,476/run.width)
+            local leftX=-run.width*step/2
+            text(label,leftX,baseline,step*52,WHITE,a,476,0)
+            text('+'..tostring(gain),leftX+(advance+32)*step,baseline,step*52,GOLD,a,476,0)
+        else
+            text(caption,0,baseline,size,if bank then GOLD else WHITE,a,476)
         end
-        if seconds>0 and seconds<=10 then return draw(x,y,ribbon[5],1,0.77,0.25) end
-        return draw(x,y,ribbon[5],0.37,1,0.87)
+        if not bank and left<0.9 then
+            local half=104*clamp(left/0.9,0,1)
+            local opacity=clamp((0.9-left)*7,0,1)
+            rect(-105,baseline+29,210,5,DARK,0.36*opacity,2)
+            rect(-half,baseline+30,2*half,3,GOLD,opacity,1)
+        end
+        if not s.compact and more~='' then
+            local reveal=if bank then 1 else clamp((age-0.58)/0.18,0,1)
+            if reveal>0 then text(more,0,baseline+55,24,WHITE,a*0.9*reveal,500) end
+        end
+        y+=(if s.compact or more=='' then 136 else 168)*scale
     end
-    local function paint(now,w,h,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
-        local width=min(516,w-16)
-        local x=if s.position=='left' then 8 elseif s.position=='right' then w-width-8 else (w-width)*0.5
-        local y=max(6,h*0.085)
-        if s.redraw then
-            rebuild(now,level,status,preset,feedback,hits,lifts,combo,best)
-            s.redraw=false
-        end
-        if s.menu>0 then
-            local extra=if s.challenge or s.resultsUntil>now then 24 else 0
-            local rows=pageRows(s)
-            local pitch=clamp(math.floor((h-y-66-extra)/#rows),17,24)
-            panel(x,y,width,58+#rows*pitch+extra,1)
-            if not draw(x+14,y+5,menuLines[0],1,0.77,0.24) then return end
-            for i,row in ipairs(rows) do
-                local py=y+30+(i-1)*pitch
-                if s.menu==i and s.page<4 then rect(x+8,py-1,width-16,pitch-1,0.58,0.12,0.36,0.94,3) end
-                if not draw(x+15,py,menuLines[i],0.96,0.97,1) then return end
-                local value=if s.page>=4 then menuLines[-i] else menuNames[s[row[1]]]
-                if not draw(x+width*0.59,py,value,0.40,1,0.84) then return end
-            end
-            local footer=y+31+#rows*pitch
-            if s.challenge then
-                if not drawChallenge(x+14,footer,now,status) then return end
-            elseif s.resultsUntil>now then
-                if not draw(x+14,footer,menuLines.finished,0.37,1,0.87) then return end
-            end
-            draw(x+14,footer+extra,menuLines.footer,1,0.79,0.36)
-            return
-        end
-        if s.resultsUntil>now then
-            local alpha=min(1,(s.resultsUntil-now)*3)
-            panel(x,y,width,82,alpha)
-            for i=1,3 do
-                if not draw(x+15,y+7+(i-1)*23,resultLines[i],1,if i==1 then 0.78 else 0.95,if i==1 then 0.21 else 0.9,alpha) then return end
-            end
-            -- Keep a new free-roam reward visible below the previous round.
-            y+=87
-        elseif notice>0 and (not s.compact or status=='OFF') then
-            local report=status=='OFF' and s.total>0
-            local height=if report then 151 else 112
-            if now>=timingAt or not lines[5] then
-                local timing=if english then 'AVG %.3f ms   PEAK %.3f ms' else '平均 / AVG %.3f ms   峰值 / PEAK %.3f ms'
-                lines[5]=if avg then string.format(timing,avg,peak) else 'AVG --  PEAK --'
-                timingAt=now+0.25
-            end
-            panel(x,y,width,height,1)
-            for i=1,5 do
-                if not draw(x+14,y+5+(i-1)*19,lines[i],1,0.94,0.86) then return end
-            end
-            if report then
-                if not draw(x+14,y+101,lines[7],1,0.78,0.25) then return end
-                if not draw(x+14,y+120,lines[8],0.38,1,0.85) then return end
-            else
-                local pitch=(width-20)/MAX_LEVEL
-                for i=1,MAX_LEVEL do
-                    local lit=status=='ON' and i<=level
-                    rect(x+12+(i-1)*pitch,y+101,pitch-4,5,if lit then 1 else 0.24,if lit then 0.69 else 0.26,0.22,1,2)
-                end
-            end
-            y+=height+5
-        elseif notice>0 or flash>0 or combo>0 then
-            panel(x,y,width,27,1)
-            if not draw(x+14,y+4,lines[6],0.92,0.96,1) then return end
-            y+=32
-        end
-        if s.challenge then
-            panel(x,y,width,28,1)
-            if not drawChallenge(x+14,y+4,now,status) then return end
-            y+=33
-        end
-        if s.event then
-            local seconds=math.ceil(s.eventUntil-now)
-            if eventSecond~=seconds then
-                ribbon[6]=label(EVENTS[s.event])..'     '..seconds..'s'
-                eventSecond=seconds
-            end
-            panel(x,y,width,27,1)
-            if not draw(x+14,y+4,ribbon[6],1,0.79,0.31) then return end
-            y+=32
-        end
-        if s.drive=='pass' and status=='ON' then
-            local active=now<s.passUntil
-            panel(x,y,width,32,1)
-            local line=string.format('PASS   %d PTS   x%d    BEST %d',if active then s.passScore else 0,
-                if active then min(5,s.passChain) else 1,s.career.run)
-            if not draw(x+15,y+4,line,0.4,1,0.84) then return end
-            if active then rect(x+7,y+28,(width-14)*(s.passUntil-now)/4,2,1,0.36,0.66,1,1) end
-            y+=37
-        end
-        if not s.rewards then return end
-        if s.badgeUntil>now then
-            panel(x,y,width,28,1)
-            if not draw(x+15,y+4,'+ '..both(s.badge[2],s.badge[3]),1,0.52,0.78) then return end
-            y+=33
-        end
-        if s.expires>now then
-            local left=s.expires-now
-            local progress=clamp(left*0.5,0,1)
-            local enter=clamp((2-left)*7,0,1)
-            local a=min(1,0.55+enter,left*5)
-            local py=y-5*(1-enter)^2
-            local height=if s.compact then 31 else 52
-            panel(x,py,width,height,a)
-            if not draw(x+15,py+5,ribbon[1],1,0.79,0.25,a) then return end
-            if not draw(x+width-84,py+5,ribbon[2],0.38,1,0.82,a) then return end
-            if not s.compact and not draw(x+15,py+25,ribbon[3],0.94,0.96,1,a) then return end
-            rect(x+7,py+height-3,max(1,(width-14)*progress),2,1,0.73,0.22,a,1)
-        elseif s.bankUntil>now then
-            local a=min(1,(s.bankUntil-now)*4)
-            panel(x,y,width,28,a)
-            draw(x+15,y+4,ribbon[4],0.42,1,0.86,a)
-        end
-    end
-    return function(now,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
+    return function(now,level,status,preset,hint,hits,lifts,combo,best,avg,peak,notice,flash)
         local w,h=ui.viewport_size()
         if not w or w<100 or not h or h<80 then return end
-        local wasEnglish=english
-        paint(now,w,h,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
-        if english and not wasEnglish then
-            paint(now,w,h,level,status,preset,feedback,hits,lifts,combo,best,avg,peak,notice,flash)
+        canDraw=images~=nil and images~=false
+        scale=min(clamp(h/1080,0.8,2.5)*SCALES[s.textSize],(w-20)/680,h/650)
+        local margin=if s.menu>0 then 346 else 292
+        cx=if s.position=='left' then margin*scale elseif s.position=='right' then w-margin*scale else w/2
+        y=h*0.078
+        if s.menu>0 then menu(now,status,avg,peak); return end
+        if s.redraw then rebuild(level,status,preset,hint,hits,lifts,combo,best) end
+        local pass=s.drive=='pass' and status=='ON' and s.passUntil>0 and now<s.passUntil+BANK_TIME
+        local award=s.rewards and (s.expires>now or s.bankUntil>now)
+        if award or pass then y=max(y,h*0.15-33*scale) end
+        if s.resultsUntil>now then
+            results(now)
+        elseif not award and not pass then
+            if notice>0 and (not s.compact or status=='OFF') then noticeCard(level,status,hint,min(1,notice/0.24))
+            elseif notice>0 or flash>0 or combo>0 then
+                strip(compact,WHITE,if combo>0 then 1 else min(1,max(notice,flash)/0.20))
+            end
+        end
+        if s.challenge then strip(timer(now,status)) end
+        if s.event then strip(name(EVENTS[s.event])..'    '..math.ceil(s.eventUntil-now)..tr(' 秒','s'),GOLD) end
+        if pass and now<s.passUntil then
+            skill(s.passScore,min(5,s.passChain),tr('高速超车','PASS'),s.passGain,
+                string.format(tr('最佳 %d 分','BEST %d PTS'),s.career.run),s.passUntil-now,PASS_TIME,false)
+        elseif pass then
+            skill(s.passScore,min(5,s.passChain),tr('穿车入账','PASS BANKED'),nil,'',s.passUntil+BANK_TIME-now,BANK_TIME,true)
+        elseif s.rewards and s.expires>now then
+            local more=if combo>s.chain then string.format(tr('连击 x%d','COMBO x%d'),combo) else nextBonus
+            skill(s.chainPoints,s.chain,name(WORDS[s.word]),s.gain,more,s.expires-now,CHAIN_TIME,false)
+        elseif s.rewards and s.bankUntil>now then
+            local more=if combo>0 then string.format(tr('连击 x%d','COMBO x%d'),combo) else ''
+            skill(s.bankPoints,s.bankCount,name(WORDS.bank),nil,more,s.bankUntil-now,BANK_TIME,true)
+        end
+        if s.rewards and s.badgeUntil>now then
+            strip(tr('成就解锁   ','BADGE   ')..tr(s.badge[2],s.badge[3]),GOLD,min(1,(s.badgeUntil-now)/0.24))
         end
     end
 end
 
+
 function Plow.start(api, options): {[string]: any}
     local s=settings(api.storage,options or {})
     s.customKeys=s.keys.preset~=KEYS.preset or s.keys.backslash~=KEYS.backslash
-    local render=makeHud(api.ui,s)
+    local render=makeHud(api.ui,s,api.log)
     local level = math.floor(clamp(tonumber(api.storage.get('level')) or DEFAULT_LEVEL, 0, MAX_LEVEL))
     local presetIndex = initialPreset(level, tonumber(api.storage.get('presetIndex')))
     local enabled = level > 0 and api.storage.get('enabled') ~= false
@@ -746,7 +907,7 @@ function Plow.start(api, options): {[string]: any}
         end
         if result then
             summary[result] = (summary[result] or 0)+1
-            flash, feedback, s.redraw = 0.85, if result=='verified' then 'LIFT' elseif result=='clear' then 'CLEAR' else 'CHECK', true
+            flash, feedback, s.redraw = 1.15, if result=='verified' then 'LIFT' elseif result=='clear' then 'CLEAR' else 'CHECK', true
             if result == 'verified' then
                 local before=s.points
                 confirm(s,hit,playTime)
@@ -769,7 +930,7 @@ function Plow.start(api, options): {[string]: any}
 
     api.ui.on_hud(function()
         if s.menu==0 and notice<=0 and flash<=0 and combo==0 and not s.challenge and not s.event
-            and (not enabled or s.drive~='pass')
+            and (not enabled or s.drive~='pass' or s.passUntil==0 or playTime>=s.passUntil+BANK_TIME)
             and s.resultsUntil<=playTime and (not s.rewards or (s.badgeUntil<=playTime and s.expires<=playTime and s.bankUntil<=playTime)) then return end
         local status=if not physics then 'ERROR' elseif enabled then 'ON' else 'OFF'
         local hint=if flash>0 then feedback elseif s.customKeys then '' else 'CTRL+\\'

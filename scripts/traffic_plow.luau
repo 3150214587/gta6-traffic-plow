@@ -3,7 +3,8 @@
 -- Ctrl + 反斜杠打开设置，F3 选下一项，Shift + F3 更改，Ctrl + 反斜杠收起。
 -- Windows virtual keys. Set lower and raise to 0 if the launcher uses [ ] for aiming.
 -- Ctrl+F3 翻页。鸣笛键跟随本地键盘映射 N，可改成自己的喇叭键或 0 禁用。
-local version = '0.6.0-alpha'
+-- 界面页可切换字号和语言。保留 scripts/traffic_plow/hud.png 字图。
+local version = '0.6.1-alpha'
 local options = {
     keys = {toggle=0x71, backslash=0xDC, preset=0x72, lower=0xDB, raise=0xDD, horn=0x4E},
 }
@@ -14,7 +15,7 @@ if not ok then
 end
 -- An older core can have different controls or write to the player's car.
 if type(plow)~='table' or plow.VERSION~=version or type(plow.start)~='function' then
-    vise.log('[TrafficPlow] Core version mismatch. Install both scripts from '..version)
+    vise.log('[TrafficPlow] Core version mismatch. Install the complete scripts folder from '..version)
     return
 end
 plow.start(vise, options)

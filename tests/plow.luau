@@ -25,7 +25,7 @@ assert(not plow.impulse(11,25,4,0,0,-10,0,1))
 assert(not plow.impulse(1.5,25,4,0,0,-10,0,1))
 local tests = 0
 local preferences = {
-    drive=true,brake=true,career_v1=true,
+    drive=true,brake=true,career_v1=true,textSize=true,language=true,
     level=true,enabled=true,presetIndex=true,mode=true,parked=true,compact=true,
     performance=true,strict=true,position=true,rewards=true,events=true,frenzy=true,
 }
@@ -33,7 +33,7 @@ local function run(s, expected)
     local tick, hud, key, velocity, errors = nil,nil,nil,{},0
     local frame,queries,logs,labels = 0,0,{},{}
     local calls,reads,wakes=0,0,0
-    local checks, models, rejected, started, elapsed = 0,0,0,false,0
+    local checks, models, started, elapsed = 0,0,false,0
     local candidates, details, writes = 0,0,0
     local countdownColor
     local storage = s.storage or {level=s.level,enabled=s.enabled,presetIndex=s.presetIndex}
@@ -169,6 +169,9 @@ local function run(s, expected)
         return part
     end
     local memory={read=read}
+    local config=table.clone(s.options or {})
+    -- Exercise the English captions in legacy cases and the actual shipped default separately.
+    if not s.zh and not config.language and not storage.language then config.language='en' end
     local session=plow.start({time=if s.noTimer then nil else {clock=clock},memory=if s.noMemory then nil else memory,native={available=available,
         handle_valid=function(h) return #h==16 and h~=handle('') and h~=handle('stale') end,call=call},
         storage={get=function(k) return storage[k] end,set=function(k,v)
@@ -178,21 +181,19 @@ local function run(s, expected)
             return true
         end},
         input={just_pressed=function(k) return key==k end,is_down=isDown},on_tick=function(f) tick=f end,
-        ui={on_hud=function(f) hud=f end,viewport_size=function() return 1920,1080 end,
-            draw_rect=function() end,draw_text=function(_,_,text,r,g,b)
+        ui={on_hud=function(f) hud=f end,viewport_size=function() return s.width or 1920,s.height or 1080 end,
+            draw_image=s.atlas and s.atlas.draw_image,
+            push_clip_rect=s.atlas and s.atlas.push_clip_rect,
+            pop_clip_rect=s.atlas and s.atlas.pop_clip_rect,
+            draw_rect=if s.atlas then s.atlas.draw_rect else function() end,draw_text=function(_,_,text,r,g,b)
                 assert(type(text)=='string' and #text>0)
-                if s.rejectCjk and text:find('[\128-\255]') then
-                    rejected+=1
-                    if s.rejectCjk=='returnFalse' then return false end
-                    error('missing glyph')
-                end
                 if s.countdown and text:find('s BOWLING',1,true) then
                     countdownColor=if r==1 and g==0.77 and b==0.25 then 'amber' else 'normal'
                 end
                 table.insert(labels,text)
                 return true
             end},
-        log=function(t) table.insert(logs,t); if t:find('error') or t:find('failed') then errors+=1;print(t) end end},s.options)
+        log=function(t) table.insert(logs,t); if t:find('error') or t:find('failed') then errors+=1;print(t) end end},config)
     for i=1,(s.frames or 2) do
         key=if s.keys then s.keys[i] elseif i==1 then s.key else nil
         frame=i
@@ -201,7 +202,13 @@ local function run(s, expected)
         candidates,details,writes=0,0,0
         local firstLabel=#labels+1
         countdownColor=nil
-        tick(if i==(s.gapAt or 2) then s.dt or 1/60 else 1/60); hud()
+        tick(if i==(s.gapAt or 2) then s.dt or 1/60 else 1/60)
+        if s.atlas then s.atlas.beginFrame(i) end
+        hud()
+        if s.atlas then
+            s.atlas.endFrame(i)
+            assert(#labels<firstLabel, 'unexpected native text fallback: '..tostring(labels[firstLabel]))
+        end
         if s.countdown and s.countdown[i] then assert(countdownColor==s.countdown[i],'countdown at frame '..i) end
         assert(candidates<=8 and details<=3 and writes<=1, 'scan budget exceeded')
         if (s.hud and s.hud[i]) or (s.inspect and s.inspect[i]) then
@@ -217,7 +224,6 @@ local function run(s, expected)
     assert(queries<=frame)
     if s.models then assert(models==s.models,'target classifications: '..models) end
     if s.checks then assert(checks==s.checks,'availability checks: '..checks) end
-    if s.rejectCjk then assert(rejected==1,'CJK failure should be cached: '..rejected) end
     if s.budget then assert(queries<=s.budget,'nearby scans: '..queries..' > '..s.budget) end
     if s.calls then assert(calls<=s.calls,'native calls: '..calls..' > '..s.calls) end
     if s.wakes then assert(wakes==s.wakes) end
@@ -235,9 +241,7 @@ local function run(s, expected)
     end
     if s.noGap then assert(not table.concat(logs):find('paused/gap',1,true),'scheduled sleep counted as a gap') end
     if s.readback then
-        local lift=false
-        for _,label in ipairs(labels) do if label:find('LIFT%f[%A]') then lift=true;break end end
-        assert(table.concat(logs):find('verified') and lift)
+        assert(table.concat(logs):find('verified') and session.total>0, 'missing verified lift')
     end
     if s.label then
         local found=false
@@ -279,26 +283,26 @@ run({level=0,key=219,saved=0,calls=0},0)
 run({level=0,key=221,saved=1},1)
 run({level=5,label='CUSTOM'},1)
 run({level=5,presetIndex=3,key=114,saved=3,presetSaved=1},1)
-run({level=6,key=114,saved=10,presetSaved=3,label='狂暴'},1)
+run({zh=true,level=6,key=114,saved=10,presetSaved=3,label='狂暴'},1)
 run({level=6,presetIndex=2,label='BULLDOZER'},1)
 run({level=3,presetIndex=0,key=114,saved=3,presetSaved=1,label='PAPER'},1)
 run({level=0,key=113,saved=3,presetSaved=1,label='PAPER'},1)
 run({level=0,log=plow.VERSION..' ready; enabled=false level=0 preset=custom',calls=0},0)
-run({level=10,rejectCjk='returnFalse',hud={'MAYHEM','LIFTS 1'},readback=true},1)
-run({noTimer=true,label='AVG --',readback=true},1)
+run({level=10,hud={'MAYHEM','ROAD SWEEPER'},session={total=1},readback=true},1)
+run({noTimer=true,keys={220,114,114},modifier='CTRL',frames=3,label='AVG --',readback=true},1)
 run({level=3,keys={114,114,114},frames=3,saved=3,presetSaved=1,
     hud={'BULLDOZER','MAYHEM','PAPER'}},1)
-run({level=3,keys={114,114,114},frames=3,rejectCjk=true,
-    hud={'BULLDOZER','MAYHEM','PAPER'}},1)
+run({zh=true,level=3,keys={114,114,114},frames=3,
+    hud={'推土机','狂暴','纸片'},absent={'BULLDOZER','MAYHEM','PAPER'}},1)
 run({frames=135,keys={[135]=221},readback=true,despawn=2,
-    hud={[2]='COMBO x1',[135]='COMBO x0'}},1)
-run({frames=3,dt=2.1,gapAt=3,readback=true,hud={[2]='COMBO x1',[3]='COMBO x0'}},1)
-run({frames=165,readback=true,hud={[2]='COMBO x1',[84]='COMBO x2',[165]='COMBO x3'}},3)
+    hud={[2]='100 x1',[135]='CHAIN BANKED'}},1)
+run({frames=3,dt=2.1,gapAt=3,readback=true,hud={[2]='100 x1',[3]='CHAIN BANKED'}},1)
+run({frames=165,readback=true,hud={[2]='100 x1',[84]='COMBO x2',[165]='COMBO x3'}},3)
 run({frames=170,readback=true,keys={[165]=113},hud={[165]='MAX x3',[166]='HITS 3',[167]='LIFTS 3',[168]='COMBO x0'}},3)
-run({frames=90,hud={[84]='COMBO x0'}},2)
+run({frames=90,hud={[84]='CHECK'}},2)
 run({frames=20,keys={[2]=220},hud={[2]='OFF',[10]='LIFTS 0'}},1)
 run({frames=20,level=1,keys={[2]=219},hud={[2]='OFF',[10]='LIFTS 0'}},1)
-run({frames=10,keys={[2]=113,[5]=113},hud={[5]='ON',[10]='LIFTS 0'}},1)
+run({frames=10,keys={[2]=113,[5]=113},hud={[5]='ON',[10]='LEVEL 3/10'}},1)
 run({frames=250,readback=true,despawn=2,log='sent=1 verified=1 recoil=0',timing=true},1)
 run({frames=60,key=113,saved=3,mission='target',calls=0,checks=0},0)
 run({frames=25,unavailableUntil=25,checks=1,calls=0},0)
@@ -328,7 +332,7 @@ run({blocked=true,frames=8,budget=1,readback=true},1)
 -- Three different protected cars consume the detail budget. Three copies of
 -- one protected handle must leave room for the eligible car in slot four.
 run({blocked=true,frames=1},0)
-run({blocked=true,repeated=true,frames=2,readback=true,hud={[1]='SENT',[2]='LIFT'}},1)
+run({blocked=true,repeated=true,frames=2,readback=true,hud={[1]='SENT',[2]='ROAD SWEEPER'}},1)
 run({blocked=true,repeated=true,frames=90,readback=true,session={total=2,points=100}},2)
 run({blocked=true,repeated=true,mission='target',frames=1,calls=30},0)
 run({dense=true,player=true,frames=60},0)
@@ -348,10 +352,10 @@ for _,s in ipairs({{foot=true},{passenger=true},{mission='target'},{mission='npc
 run({frames=60},1);run({frames=85},2);run({other=-50},1)
 run({level=0,key=220,saved=3},1);run({key=221,saved=4},1);run({key=219,saved=2},1)
 run({key=113,saved=3,label='OFF'},0)
-run({key=113,saved=3,label='开路先锋'},0)
+run({zh=true,key=113,saved=3,label='开路先锋'},0)
 run({key=220,saved=3,label='OFF'},0)
-run({key=114,level=3,speed=0,saved=6,presetIndex=1,presetSaved=2,label='推土机'},0)
-run({key=114,level=3,speed=0,saved=6,presetIndex=1,presetSaved=2,rejectCjk=true,label='TRAFFIC PLOW'},0)
+run({zh=true,key=114,level=3,speed=0,saved=6,presetIndex=1,presetSaved=2,label='推土机'},0)
+run({key=114,level=3,speed=0,saved=6,presetIndex=1,presetSaved=2,label='TRAFFIC PLOW'},0)
 run({key=113,saved=3,enabled=false,label='CHECK'},1)
 run({key=220,saved=3,enabled=false,label='SENT',frames=1},1)
 run({speed=5,other=5,level=3,kick=43,lift=19},1)
@@ -445,8 +449,8 @@ local noAward={'ROAD SWEEPER','+100','RESULTS'}
 run({frames=1,absent=noAward,session={points=0,chain=0}},1)
 run({frames=4,label='CHECK',absent=noAward,session={points=0,chain=0}},1)
 run({frames=3,keys={[2]=113},absent=noAward,session={points=0,chain=0}},1)
-run({readback=true,label='道路清道夫',hud={[2]='ROAD SWEEPER'},session={points=100,chain=1}},1)
-run({readback=true,rejectCjk=true,label='ROAD SWEEPER',hud={[2]='+100'},session={points=100}},1)
+run({zh=true,readback=true,label='道路清道夫',hud={[2]='+100'},absent={'ROAD SWEEPER','TRAFFIC PLOW','LIFT','AVG'},session={points=100,chain=1}},1)
+run({readback=true,label='ROAD SWEEPER',hud={[2]='+100'},session={points=100}},1)
 run({readback=true,other=-12,session={points=150}},1)
 run({readback=true,options={rewards=false},absent={'ROAD SWEEPER','+100'}},1)
 run({frames=90,readback=true,session={points=100,chain=1},hud={[84]='COMBO x2'}},2)
@@ -474,7 +478,7 @@ local _,_,_,round=run({options={challenge=true},readback=true,frames=15,fleet={0
 assert(round.score>=300 and round.points==round.score)
 run({options={challenge=true},readback=true,frames=20,keys={[4]=113},
     hud={[4]='OFF'},session={best=0,challenge=false}},1)
-run({options={challenge=true},readback=true,frames=3605,despawn=2,rejectCjk='returnFalse',
+run({options={challenge=true},readback=true,frames=3605,despawn=2,
     label='RESULTS',session={best=100,challenge=false}},1)
 
 -- Ctrl+backslash opens the menu without touching the physical toggle.
@@ -492,9 +496,9 @@ run({frames=15,keys={[3]=220},modifiers={[3]='CTRL'},options={challenge=true,com
 run({frames=4,keys={220,114,114,114},modifiers={[1]='CTRL',[3]='SHIFT',[4]='SHIFT'},
     speed=0,inspect={[4]=function(text,s) assert(not s.challenge and not text:find('READY',1,true)) end}},0)
 run({frames=4,keys={220,114,114},modifiers={[1]='CTRL',[3]='SHIFT'},
-    enabled=false,rejectCjk='returnFalse',hud={[3]='ENABLE MOD TO START'},calls=0},0)
+    enabled=false,hud={[3]='ENABLE MOD TO START'},calls=0},0)
 run({frames=5,keys={220,114,114,220,220},modifiers={'CTRL','SHIFT','SHIFT','CTRL','CTRL'},
-    speed=0,rejectCjk=true,hud={[2]='ROCKET',[3]='BOWLING',[5]='BOWLING'},savedMode='bowling'},0)
+    speed=0,hud={[2]='ROCKET',[3]='BOWLING',[5]='BOWLING'},savedMode='bowling'},0)
 run({frames=3,speed=0,keys={220,113},modifiers={'CTRL'},hud={[2]='OFF'},session={chain=0}},0)
 
 -- Rewards, timers and presentation must not add vehicle queries or change the launch.
@@ -506,13 +510,13 @@ run({frames=600,dense=true,y=24,budget=normalScans,calls=normalCalls,
     options={performance=true,events=true,frenzy=true,compact=true,position='right'}},0)
 run({frames=600,enabled=false,budget=0,calls=0,options={events=true,frenzy=true}},0)
 -- Direction comes from the pre-launch side, never from alternating launch kicks.
-run({frames=15,fleet={-1,1,-1},readback=true,label='左右穿针',session={chain=3,points=400,word='slalom'}},3)
-run({frames=15,fleet={-1,1,-1},readback=true,options={frenzy=true},label='FRENZY x1.10'},3)
-run({frames=15,fleet={-1,1,-1},readback=true,options={frenzy=true},rejectCjk=true,label='SLALOM'},3)
+run({zh=true,frames=15,fleet={-1,1,-1},readback=true,label='左右穿针',session={chain=3,points=400,word='slalom'}},3)
+run({frames=65,fleet={-1,1,-1},readback=true,options={frenzy=true},label='FRENZY x1.10'},3)
+run({frames=15,fleet={-1,1,-1},readback=true,options={frenzy=true},label='SLALOM'},3)
 run({frames=15,fleet={0,0,0},readback=true,absent={'SLALOM'},session={points=400,word='triple'}},3)
 run({frames=24,fleet={0,0,0},speed=7,other=1,readback=true,label='LOW GEAR HERO'},3)
-run({speed=45,readback=true,label='极速清场'},1)
-run({readback=true,other=-10,label='逆流而上'},1)
+run({zh=true,speed=45,readback=true,label='极速清场'},1)
+run({zh=true,readback=true,other=-10,label='逆流而上'},1)
 run({empty=true,readback=true,other=0,label='SPACE MAKER',session={empty=1,moving=0}},1)
 run({level=1,options={mode='heavy'},rise=2,label='CHECK',session={points=0}},1)
 run({frames=124,despawn=2,readback=true,hud={[124]='CHAIN BANKED'},session={chain=0,points=100}},1)
@@ -551,11 +555,13 @@ run({frames=165,empty=true,other=0,readback=true,session={empty=3,scoredEmpty=1,
 run({frames=53,empty=true,other=0,readback=true,fleet=table.create(10,0),
     session={scoredEmpty=10,word='lot'},label='LOT LEGEND'},10)
 run({empty=true,other=6,readback=true,session={moving=1,empty=1,scoredEmpty=0},absent={'SPACE MAKER'}},1)
-run({frames=25,readback=true,fleet=table.create(5,0),options={frenzy=true},
-    hud={[2]='NEXT x3 +100',[12]='NEXT x5 +250',[22]='NEXT x10 +500'}},5)
-run({frames=53,readback=true,fleet=table.create(10,0),inspect={
-    [53]=function(text) assert(not text:find('NEXT',1,true)) end}},10)
-run({readback=true,options={compact=true},label='ROAD SWEEPER',absent={'NEXT x','PTS'}},1)
+for count,bonus in pairs({[1]='NEXT x3 +100',[3]='NEXT x5 +250',[5]='NEXT x10 +500'}) do
+    run({frames=75,readback=true,fleet=table.create(count,0),options={frenzy=true},
+        inspect={[30]=function(text) assert(not text:find('NEXT',1,true)) end},hud={[75]=bonus}},count)
+end
+run({frames=96,readback=true,fleet=table.create(10,0),track=function(f) return 0,if f<=53 then 4.5 else 70,0 end,inspect={
+    [96]=function(text) assert(not text:find('NEXT',1,true)) end}},10)
+run({frames=60,readback=true,options={compact=true},label='ROAD SWEEPER',absent={'NEXT x','PTS'}},1)
 run({frames=65,speed=60,readback=true,fleet=table.create(20,0),
     session={chain=20,points=2850,word='twenty'},label='UNSTOPPABLE'},20)
 -- A new combo can score the same car again outside a round, never within it.
@@ -659,7 +665,7 @@ local function overtaking(frame)
 end
 local profile={}
 run({options=pass,storage=profile,speed=40,other=10,frames=35,track=overtaking,
-    label='100 PTS',session={passChain=1,passScore=100,points=0}},0)
+    label='+100',hud={[35]='100 x1'},session={passChain=1,passScore=100,points=0}},0)
 run({options=pass,storage=profile,speed=0,inspect={[1]=function(_,s)
     assert(s.career.passes==1 and s.career.run==100 and s.career.points==100 and s.passChain==0)
 end}},0)
@@ -673,7 +679,7 @@ run({options=pass,speed=40,other=10,track=function(f) return 0.3,3-(f-1)*0.5,0 e
     frames=30,session={passScore=0}},0)
 run({options=pass,speed=40,other=10,track=function(f) return if f<=6 then 2.8 else -2.8,3-(f-1)*0.5,0 end,
     frames=30,session={passScore=0}},0)
-run({options=pass,speed=40,other=10,track=overtaking,frames=265,hud={[265]='PASS   0 PTS'}},0)
+run({options=pass,speed=40,other=10,track=overtaking,frames=370,hud={[265]='PASS BANKED'},inspect={[370]=function(t) assert(t=='') end}},0)
 local progress={}
 run({storage=progress,frames=3605,despawn=2,readback=true,options={challenge=true}},1)
 run({storage=progress,enabled=false,keys={220,114,114,114,114,114},frames=6,
@@ -690,4 +696,101 @@ run({options={challenge=true,events=true},readback=true,frames=5,keys={[3]=220,[
     inspect={[5]=function(_,s) assert(not s.event and not s.deadline) end}},1)
 run({options=pass,keys={220,114,114},modifiers={[1]='CTRL',[3]='SHIFT'},frames=3,
     speed=0,session={drive='arcade',challenge=true}},0)
-print('PASS: launch modes, driving protections, bilingual rewards, challenges and '..tests..' simulated tick/HUD cases')
+-- Exercise the production image path. A text API that accepts unsupported
+-- characters must never get any labels on a complete install.
+local function capture(width,height,fail)
+    local clip,draws,rects,lastFrame={}, {}, {}, 0
+    local atlas={frames={}}
+    function atlas.beginFrame(i)
+        lastFrame=i
+        draws,rects={},{}
+        clip=nil
+    end
+    function atlas.draw_rect(x,y,w,h,r,g,b,a,radius)
+        assert(x>=0 and x+w<=width and y>=0 and y+h<=height and a>=0 and a<=1,'panel outside viewport')
+        table.insert(rects,{x,y,w,h,r,g,b,a,radius})
+    end
+    function atlas.push_clip_rect(x,y,w,h)
+        assert(not clip and w>0 and h>0,'nested or empty clip')
+        assert(x>=0 and x+w<=width and y>=0 and y+h<=height,'sprite outside viewport')
+        clip={x,y,w,h}
+    end
+    function atlas.draw_image(path,x,y,w,h,r,g,b,a)
+        assert(clip and path=='traffic_plow/hud.png' and w==h and a>=0 and a<=1)
+        if fail and lastFrame==1 then
+            if fail=='throw' then error('texture not resident') end
+            return false
+        end
+        local k=w/2048
+        local u,v=math.round((clip[1]-x)/k),math.round((clip[2]-y)/k)
+        local sw,sh=math.round(clip[3]/k),math.round(clip[4]/k)
+        assert(u>=0 and v>=0 and u+sw<=2048 and v+sh<=2048)
+        table.insert(draws,{u,v,sw,sh,clip[1],clip[2],clip[3],clip[4],r,g,b,a})
+        return true
+    end
+    function atlas.pop_clip_rect() assert(clip); clip=nil end
+    function atlas.endFrame(i)
+        assert(not clip,'unbalanced clip stack')
+        atlas.frames[i]={draws=draws,rects=rects}
+    end
+    return atlas
+end
+local function empty(text) assert(text=='','stale HUD: '..text) end
+run({zh=true,speed=0,frames=160,hud={[1]='开路先锋',[145]='档位'},inspect={[160]=empty},
+    absent={'PLOW','LEVEL','AVG','PEAK','CLASSIC','CUSTOM'},session={textSize='large',language='zh'}},0)
+run({zh=true,readback=true,despawn=2,frames=230,hud={[2]='道路清道夫',[121]='道路清道夫',[122]='技巧入账',[208]='技巧入账'},
+    inspect={[225]=empty},absent={'PLOW','CLASSIC','COMBO','NEXT','CHAIN','LIFT','AVG','??'}},1)
+local storedHud={}
+local pageKeys={220,114,114,114,114,114,114,114,220}
+local pageMods={'CTRL','CTRL','CTRL',nil,nil,'SHIFT',nil,'SHIFT','CTRL'}
+run({zh=true,speed=0,storage=storedHud,frames=9,keys=pageKeys,modifiers=pageMods,
+    hud={'弹飞方式','工作模式','界面位置','字号','大','特大','语言','ENGLISH','TRAFFIC PLOW'},
+    inspect={[8]=function(t) assert(not t:find('界面',1,true)) end}},0)
+assert(storedHud.language=='en' and storedHud.textSize=='extra')
+run({zh=true,speed=0,storage=storedHud,frames=9,keys=pageKeys,modifiers=pageMods,
+    hud={'MODE','DRIVING','POSITION','TEXT SIZE','XL','NORMAL','LANGUAGE','简体中文','开路先锋'},
+    inspect={[8]=function(t) assert(not t:find('ENGLISH',1,true)) end}},0)
+assert(storedHud.language=='zh' and storedHud.textSize=='normal')
+for _,fault in ipairs({'false','throw'}) do
+    local retry=capture(1920,1080,fault)
+    run({zh=true,atlas=retry,frames=3,speed=0,session={language='zh'}},0)
+    assert(#retry.frames[1].draws==0 and #retry.frames[2].draws>0)
+end
+local sizes={}
+for _,size in ipairs({'normal','large','extra'}) do
+    local sheet=capture(1920,1080)
+    run({zh=true,atlas=sheet,frames=230,despawn=2,readback=true,options={textSize=size}},1)
+    local frame=sheet.frames[35]
+    assert(#frame.draws>=7 and #frame.draws<25)
+    table.insert(sizes,frame.draws[1][8])
+    assert(sheet.frames[2].draws[1][8]<sizes[#sizes] and sheet.frames[8].draws[1][8]>sizes[#sizes])
+    assert(sheet.frames[205].draws[1][12]<1 and #sheet.frames[225].draws==0)
+end
+assert(sizes[1]<sizes[2] and sizes[2]<sizes[3])
+for _,lang in ipairs({'zh','en'}) do
+    local sheet=capture(1920,1080)
+    run({atlas=sheet,frames=18,fleet={0,0,0},readback=true,options={language=lang},
+        session={chainPoints=400,chain=3}},3)
+    local found=false
+    for _,cut in ipairs(sheet.frames[18].draws) do if cut[1]==1920 and cut[2]==16 then found=true end end
+    assert(found,'missing bonus mark')
+    run({atlas=sheet,frames=370,speed=40,other=10,track=overtaking,options={language=lang,drive='pass'}},0)
+    assert(#sheet.frames[265].draws>0 and #sheet.frames[370].draws==0)
+    run({atlas=sheet,frames=5,keys={[3]=113},readback=true,options={language=lang}},1)
+end
+for _,screen in ipairs({{800,600},{1280,720},{1920,1080},{2560,1440},{3440,1440},{3840,2160}}) do
+    local w,h=screen[1],screen[2]
+    for _,lang in ipairs({'zh','en'}) do
+        for _,pos in ipairs({'center','left','right'}) do
+            local sheet=capture(w,h)
+            run({atlas=sheet,width=w,height=h,frames=9,readback=true,options={textSize='extra',language=lang,
+                challenge=true,events=true,position=pos},keys={[3]=220,[4]=114,[5]=114,[6]=114,[7]=114,[8]=220},
+                modifier='CTRL'},1)
+            for i=1,9 do assert(#sheet.frames[i].draws>0) end
+            local first=sheet.frames[1].rects[1]
+            if pos=='center' then assert(math.abs(first[1]+first[3]/2-w/2)<1) end
+        end
+    end
+end
+
+print('PASS: driving protections, language switching, HUD clips, timing, challenges and '..tests..' simulated tick/HUD cases')
