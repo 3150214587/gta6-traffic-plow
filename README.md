@@ -11,7 +11,10 @@ Use all four files under `scripts/` for ten strength levels, seven launch styles
 | Version | What to download |
 | --- | --- |
 | **0.6.4-alpha · main** | Install the [entry](scripts/traffic_plow.luau), [core](scripts/lib/traffic_plow_core.luau), [canvas font](scripts/lib/traffic_plow_font.luau) and [fallback sheet](scripts/traffic_plow/hud.png) together. During consecutive lifts, the HUD shows the score first and adds cached captions after the burst. In-game frame times still need testing. |
-| **0.3.1-alpha archive** | [Older install ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17-second gameplay video](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4). This build predates the settings menu and challenges described below. |
+| **0.6.2-alpha · packaged preview** | [Installation and controls for this ZIP](https://github.com/3150214587/gta6-traffic-plow/blob/v0.6.2-alpha/README.md). Merge the three files under `scripts/` together (entry, core and HUD image). Open settings with Ctrl + backslash. Numpad 0 only closes the menu. |
+| **0.3.1-alpha archive** | [Older install ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17-second gameplay video](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4). Five strength levels, no settings menu or challenges. |
+
+**Upgrading from five levels?** Both 0.6.2 and 0.6.4 start at **3/10** on a fresh install. Your saved level 5 stays at **5/10**. Press `]` once outside settings to reach 6. Level 0 turns the mod off. The remaining instructions cover the main source.
 
 **0.6.4 quick start**　With Num Lock on, press numpad `0` to open settings. The menu stays open until dismissed. Press `0` again to close. Use `8 / 2` for rows, `4 / 6` to edit and `7 / 9` for pages. Alternatively use `Ctrl + \`, the arrow keys and `Page Up / Page Down`. `F2` or `\` toggles the mod while keeping your place in settings.
 
@@ -31,7 +34,7 @@ All clips come from one offline drive with 0.3.1, Victory Bogdy and **level 5**.
 
 ## Installation
 
-The target setup is GTA VI build **1.0.2.1** with [VISE](https://github.com/letilav0/VISE) **1.2.0**. Enable Luau, use a native profile that matches your game build and check that `vise.log` records script loading. The nearby vehicle list layout may differ on other builds.
+Traffic Plow targets GTA VI build **1.0.2.1**. The [aVIary entry](https://github.com/CrumbleCode/aVIary-registry/blob/main/mods/traffic-plow.json) requires [VISE](https://github.com/letilav0/VISE) **1.2.0** or later. Enable Luau, use a native profile that matches your game build and check that `vise.log` records script loading. The nearby vehicle list layout may differ on other builds.
 
 1. Close the game. Find `vise.ini` in the runner you actually launch. If upgrading, back up the existing Traffic Plow files outside the scripts folder and note any remapped keys.
 2. Extract the main source ZIP and open `gta6-traffic-plow-main/`. Merge its `scripts/` folder into the directory containing `vise.ini`. Keep other mods in place. Replace all four Traffic Plow files together, including `scripts/traffic_plow/hud.png`.
@@ -295,6 +298,13 @@ python -X utf8 tests/check.py --bin-dir "C:\Tools\Luau" --package-dir dist
 The first command runs the simulations. The second runs the full checks. The third shows how to supply a custom tools directory and create an install ZIP. Replace the example path with your own. [The runner](tests/check.py) checks compilation, static analysis, entry loading, default execution, `--codegen`, `-O2` and documentation in a temporary staging directory. If Luau cannot resolve a Unicode temporary path, set `TMPDIR` to an ASCII-only directory for that command.
 
 After all checks pass, the packaging option writes `dist/Traffic-Plow-0.6.4-alpha.zip` with three Luau files, the HUD sheet and MIT license, and prints its SHA-256. Identical inputs can be packaged repeatedly. If an existing ZIP has different content, choose another output directory.
+
+The [offline SDK tests](tests/strength.test.luau) use simulated input and temporary storage. The 0.6.2 tag and 0.6.4 source passed these checks on the Windows x64 [VISE 1.2.0](https://github.com/letilav0/VISE/releases/tag/v1.2.0) and [1.3.0](https://github.com/letilav0/VISE/releases/tag/v1.3.0) Developer SDKs. They cover startup, presets, manual levels and menu controls. In-game rendering, physics and frame times still need testing. From the repository root, point `$sdk` at the extracted folder containing `bin` and `scripts`.
+
+```powershell
+$sdk = 'C:\Tools\VISE-Offline-Luau-0.1.0-windows-x64'
+& "$sdk\bin\vise-mod-test.exe" scripts --tests tests --lib "$sdk\scripts\lib" --verbose
+```
 
 For in-game checks, try repeat lifts and two-second chain banking. Open settings during the last ten seconds to check the amber countdown and score. Wait for `FINISHED`, then close settings to check that the full results remain visible for five seconds. Also test pause and resume, driverless vehicles, the compact HUD, language switching, all three text sizes and the driving report.
 
