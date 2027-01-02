@@ -11,7 +11,10 @@
 | 选择 | 下载与用途 |
 | --- | --- |
 | **0.6.4-alpha · main** | 请一并安装[入口](scripts/traffic_plow.luau)、[核心](scripts/lib/traffic_plow_core.luau)、[画布字形](scripts/lib/traffic_plow_font.luau)和[备用字图](scripts/traffic_plow/hud.png)。连续抬升时先显示分数，间隔拉开后再显示已缓存的技巧名。实机帧率待测。 |
-| **0.3.1-alpha 历史版本** | [旧版安装 ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17 秒实机演示](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4)。不含本页介绍的新菜单和挑战。 |
+| **0.6.2-alpha 预发布安装包** | [该版本的安装和按键说明](https://github.com/3150214587/gta6-traffic-plow/blob/v0.6.2-alpha/README.zh-CN.md)。一起安装 `scripts/` 下的入口、核心和字图三个文件。按 `Ctrl + \` 打开设置，小键盘 `0` 只能收起菜单。 |
+| **0.3.1-alpha 历史版本** | [旧版安装 ZIP](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-alpha.zip) · [17 秒实机演示](https://github.com/3150214587/gta6-traffic-plow/releases/download/v0.3.1-alpha/Traffic-Plow-0.3.1-demo.mp4)。力度共五档，没有设置菜单和挑战。 |
+
+**从五档版升级时，原来的 5 档会保留为 5/10。** 0.6.2 和 0.6.4 全新安装均从 **3/10** 开始。在菜单外按一次 `]` 就能从 5 档调到 6 档，调到 0 档会关闭模组。下文以 main 源码版为准。
 
 **0.6.4 快速上手**　打开 Num Lock，按一次小键盘 `0` 打开设置。面板一直保留，再按 `0` 收起。`8 / 2` 选行，`4 / 6` 更改，`7 / 9` 翻页。没有小键盘时用 `Ctrl + \`、方向键和 `Page Up / Page Down`。`F2` 或 `\` 切换总开关，已打开的面板仍停在原处。
 
@@ -31,7 +34,7 @@
 
 ## 安装与升级
 
-项目面向 GTA VI 构建 **1.0.2.1** 和 [VISE](https://github.com/letilav0/VISE) **1.2.0**。先确认运行器已启用 Luau，原生函数配置与游戏构建匹配，并能在 `vise.log` 中看到脚本加载信息。其他构建的车辆列表布局可能不同。
+项目面向 GTA VI 构建 **1.0.2.1**。[aVIary 清单](https://github.com/CrumbleCode/aVIary-registry/blob/main/mods/traffic-plow.json)要求 [VISE](https://github.com/letilav0/VISE) 最低 **1.2.0**。先确认运行器已启用 Luau，原生函数配置与游戏构建匹配，并能在 `vise.log` 中看到脚本加载信息。其他构建的车辆列表布局可能不同。
 
 1. 完全退出游戏。若有多个运行器，找到本次实际启动所用的 `vise.ini`。已有旧版时，把原来的脚本与配套字图备份到脚本目录之外，另记下自定义键位。
 2. 解压 main 分支源码包，打开 `gta6-traffic-plow-main/`，将其中的 `scripts/` 文件夹合并到 `vise.ini` 所在目录。保留其他模组，一并替换开路先锋的四个文件，包括 `scripts/traffic_plow/hud.png`。
@@ -295,6 +298,13 @@ python -X utf8 tests/check.py --bin-dir "C:\Tools\Luau" --package-dir dist
 第一行快速运行模拟用例。第二行执行完整检查。第三行展示自定义工具路径和打包方式，请替换为实际目录。[检查脚本](tests/check.py)在临时目录验证编译、静态分析、入口加载、默认执行、`--codegen`、`-O2` 和文档。若临时路径含中文导致 Luau 加载失败，为本次命令指定纯英文 `TMPDIR`。
 
 全部通过后，打包选项会生成 `dist/Traffic-Plow-0.6.4-alpha.zip`，包含三个 Luau 文件、界面字图和 MIT 许可证，并打印 SHA-256。相同内容可重复生成，遇到同名不同内容会拒绝覆盖，请另选输出目录。
+
+[SDK 离线测试](tests/strength.test.luau)使用模拟按键和临时存储。0.6.2 标签源码和 0.6.4 主线源码均在 Windows x64 版 [VISE 1.2.0](https://github.com/letilav0/VISE/releases/tag/v1.2.0) 与 [1.3.0](https://github.com/letilav0/VISE/releases/tag/v1.3.0) Developer SDK 上通过了启动、预设、逐档调节和菜单操作检查。实机画面、物理效果和帧耗时仍需验证。在仓库根目录运行以下命令，将 `$sdk` 改为解压后包含 `bin` 和 `scripts` 的目录。
+
+```powershell
+$sdk = 'C:\Tools\VISE-Offline-Luau-0.1.0-windows-x64'
+& "$sdk\bin\vise-mod-test.exe" scripts --tests tests --lib "$sdk\scripts\lib" --verbose
+```
 
 实机验收可先试同车重复抬升和 2 秒入账。挑战最后 10 秒打开菜单，核对琥珀色倒计时和分数，等到「本局结束」 后再收起，检查完整结算页能否显示 5 秒。另测暂停恢复、空车开关、极简 HUD、中英文即时切换、三档字号和关闭战报。
 

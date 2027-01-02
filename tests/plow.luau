@@ -306,6 +306,16 @@ run({level=10,key=221,saved=10},1)
 run({level=0,key=219,saved=0,calls=0},0)
 run({level=0,key=221,saved=1},1)
 run({level=5,label='CUSTOM'},1)
+-- A five-level install saved the level, not a percentage. The first manual
+-- step above its old maximum stays custom, including after a restart.
+for _,lang in ipairs({'en','zh'}) do
+    local saved={level=5,enabled=true}
+    local prefix=if lang=='zh' then '档位 ' else 'LEVEL '
+    run({storage=saved,speed=0,options={language=lang},keys={[2]=221},
+        hud={prefix..'5/10',prefix..'6/10'},saved=6,presetSaved=0},0)
+    run({storage=saved,speed=0,options={language=lang},keys={[2]=114},
+        hud={prefix..'6/10',prefix..'3/10'},saved=3,presetSaved=1},0)
+end
 run({level=5,presetIndex=3,key=114,saved=3,presetSaved=1},1)
 run({zh=true,level=6,key=114,saved=10,presetSaved=3,label='狂暴'},1)
 run({level=6,presetIndex=2,label='BULLDOZER'},1)

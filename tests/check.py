@@ -18,6 +18,7 @@ FONT = "scripts/lib/traffic_plow_font.luau"
 ENTRY = "scripts/traffic_plow.luau"
 SHEET = "scripts/traffic_plow/hud.png"
 SUITE = "tests/plow.luau"
+SDK_TEST = "tests/strength.test.luau"
 
 # Give the real entry script the two globals VISE normally supplies.
 BOOT = """local function boot(vise, require)
@@ -142,7 +143,7 @@ def main():
     # Keep the original layout and bytes, including the suite's real require().
     with tempfile.TemporaryDirectory(prefix="traffic-plow-") as temp:
         stage = Path(temp)
-        for name in (CORE, ENTRY, SUITE, SHEET, FONT):
+        for name in (CORE, ENTRY, SUITE, SDK_TEST, SHEET, FONT):
             (stage / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, stage / name)
             if name.endswith(".luau") and (stage / name).stat().st_size > 256 * 1024:
@@ -159,8 +160,8 @@ def main():
             print(tool, *params, flush=True)
             subprocess.run([tools[tool], *params], cwd=stage, check=True)
 
-        run("luau-compile", "--null", CORE, ENTRY, FONT, SUITE)
-        run("luau-analyze", CORE, FONT, SUITE)
+        run("luau-compile", "--null", CORE, ENTRY, FONT, SUITE, SDK_TEST)
+        run("luau-analyze", CORE, FONT, SUITE, SDK_TEST)
         run("luau", "tests/boot.luau")
         for flags in ([], ["--codegen"], ["-O2"]):
             run("luau", *flags, SUITE)
